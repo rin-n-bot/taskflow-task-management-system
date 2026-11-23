@@ -13,38 +13,42 @@ $name = '';
 $email = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $name = sanitize($_POST['name'] ?? '');
-    $email = sanitize($_POST['email'] ?? '');
-    $password = (string) ($_POST['password'] ?? '');
+    if (!verifyCsrf()) {
+        $errors['general'] = 'Your session expired. Please refresh and try again.';
+    } else {
+        $name = sanitize($_POST['name'] ?? '');
+        $email = sanitize($_POST['email'] ?? '');
+        $password = (string) ($_POST['password'] ?? '');
 
-    $errors = validateUser($_POST);
+        $errors = validateUser($_POST);
 
-    if (empty($errors)) {
-        try {
-            $stmt = $pdo->prepare('SELECT id FROM users WHERE email = ?');
-            $stmt->execute([$email]);
+        if (empty($errors)) {
+            try {
+                $stmt = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+                $stmt->execute([$email]);
 
-            if ($stmt->fetch()) {
-                $errors['email'] = 'That email is already registered.';
-            } else {
-                // New accounts are always members; the role column default applies.
-                $stmt = $pdo->prepare('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)');
-                $stmt->execute([
-                    $name,
-                    $email,
-                    password_hash($password, PASSWORD_DEFAULT),
-                ]);
+                if ($stmt->fetch()) {
+                    $errors['email'] = 'That email is already registered.';
+                } else {
+                    // New accounts are always members; the role column default applies.
+                    $stmt = $pdo->prepare('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)');
+                    $stmt->execute([
+                        $name,
+                        $email,
+                        password_hash($password, PASSWORD_DEFAULT),
+                    ]);
 
-                header('Location: ' . BASE_URL . '/pages/login.php?registered=1');
-                exit;
-            }
-        } catch (PDOException $e) {
-            logError($e->getMessage());
+                    header('Location: ' . BASE_URL . '/pages/login.php?registered=1');
+                    exit;
+                }
+            } catch (PDOException $e) {
+                logError($e->getMessage());
 
-            if ($e->getCode() === '23000') {
-                $errors['email'] = 'That email is already registered.';
-            } else {
-                $errors['general'] = 'Something went wrong. Please try again.';
+                if ($e->getCode() === '23000') {
+                    $errors['email'] = 'That email is already registered.';
+                } else {
+                    $errors['general'] = 'Something went wrong. Please try again.';
+                }
             }
         }
     }
@@ -73,6 +77,8 @@ require_once BASE_PATH . '/includes/header.php';
         <?php endif; ?>
 
         <form id="auth-form" method="post" action="<?php echo BASE_URL; ?>/pages/register.php">
+            <?php echo csrfField(); ?>
+
             <div class="field<?php echo isset($errors['name']) ? ' has-error' : ''; ?>">
                 <label for="name">Name</label>
                 <input type="text" id="name" name="name" autocomplete="name" value="<?php echo e($name); ?>">

@@ -19,58 +19,100 @@ if (isset($_COOKIE['remember_email'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = sanitize($_POST['email'] ?? '');
-    $password = (string) ($_POST['password'] ?? '');
-    $remember = isset($_POST['remember']);
+    if (!verifyCsrf()) {
+        $errors['general'] = 'Your session expired. Please refresh and try again.';
+    } else {
+        $email = sanitize($_POST['email'] ?? '');
+        $password = (string) ($_POST['password'] ?? '');
+        $remember = isset($_POST['remember']);
 
-    if ($email === '') {
-        $errors['email'] = 'Email is required.';
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $errors['email'] = 'Enter a valid email address.';
-    }
+        if ($email === '') {
+            $errors['email'] = 'Email is required.';
+        } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $errors['email'] = 'Enter a valid email address.';
+        }
 
-    if ($password === '') {
-        $errors['password'] = 'Password is required.';
-    }
+        if ($password === '') {
+            $errors['password'] = 'Password is required.';
+        }
 
-    if (empty($errors)) {
-        try {
-            $stmt = $pdo->prepare('SELECT id, name, password_hash, role FROM users WHERE email = ?');
-            $stmt->execute([$email]);
-            $user = $stmt->fetch();
+        if (empty($errors)) {
+            try {
+                $stmt = $pdo->prepare(
+                    'SELECT id, name, password_hash, role, failed_logins, locked_until
+                     FROM users WHERE email = ?'
+                );
+                $stmt->execute([$email]);
+                $user = $stmt->fetch();
 
-            if ($user && password_verify($password, $user['password_hash'])) {
-                // New session id after login prevents session fixation.
-                session_regenerate_id(true);
-                $_SESSION['user_id'] = (int) $user['id'];
-                $_SESSION['name'] = $user['name'];
-                $_SESSION['role'] = $user['role'];
-
-                if ($remember) {
-                    setcookie('remember_email', $email, [
-                        'expires' => time() + (60 * 60 * 24 * 30),
-                        'path' => BASE_URL,
-                        'httponly' => true,
-                        'samesite' => 'Lax',
-                    ]);
+                if (!$user) {
+                    // Same message for unknown email and wrong password.
+                    $errors['general'] = 'Invalid email or password.';
                 } else {
-                    setcookie('remember_email', '', [
-                        'expires' => time() - 3600,
-                        'path' => BASE_URL,
-                        'httponly' => true,
-                        'samesite' => 'Lax',
-                    ]);
+                    $now = date('Y-m-d H:i:s');
+
+                    if ($user['locked_until'] !== null && $user['locked_until'] > $now) {
+                        $errors['general'] = 'Too many failed attempts. This account is locked for 5 minutes.';
+                    } else {
+                        if ($user['locked_until'] !== null) {
+                            // The lock expired; give the account a fresh set of attempts.
+                            $stmt = $pdo->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?');
+                            $stmt->execute([(int) $user['id']]);
+                            $user['failed_logins'] = 0;
+                        }
+
+                        if (password_verify($password, $user['password_hash'])) {
+                            // New session id after login prevents session fixation.
+                            session_regenerate_id(true);
+                            $_SESSION['user_id'] = (int) $user['id'];
+                            $_SESSION['name'] = $user['name'];
+                            $_SESSION['role'] = $user['role'];
+                            $_SESSION['last_activity'] = time();
+
+                            $stmt = $pdo->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?');
+                            $stmt->execute([(int) $user['id']]);
+
+                            if ($remember) {
+                                setcookie('remember_email', $email, [
+                                    'expires' => time() + (60 * 60 * 24 * 30),
+                                    'path' => BASE_URL,
+                                    'httponly' => true,
+                                    'samesite' => 'Lax',
+                                ]);
+                            } else {
+                                setcookie('remember_email', '', [
+                                    'expires' => time() - 3600,
+                                    'path' => BASE_URL,
+                                    'httponly' => true,
+                                    'samesite' => 'Lax',
+                                ]);
+                            }
+
+                            header('Location: ' . BASE_URL . '/pages/dashboard.php');
+                            exit;
+                        }
+
+                        $failed_logins = (int) $user['failed_logins'] + 1;
+
+                        if ($failed_logins >= 5) {
+                            $stmt = $pdo->prepare('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?');
+                            $stmt->execute([
+                                $failed_logins,
+                                date('Y-m-d H:i:s', time() + 300),
+                                (int) $user['id'],
+                            ]);
+                            $errors['general'] = 'Too many failed attempts. This account is locked for 5 minutes.';
+                        } else {
+                            $stmt = $pdo->prepare('UPDATE users SET failed_logins = ? WHERE id = ?');
+                            $stmt->execute([$failed_logins, (int) $user['id']]);
+                            $errors['general'] = 'Invalid email or password.';
+                        }
+                    }
                 }
-
-                header('Location: ' . BASE_URL . '/pages/dashboard.php');
-                exit;
+            } catch (PDOException $e) {
+                logError($e->getMessage());
+                $errors['general'] = 'Something went wrong. Please try again.';
             }
-
-            // Same message for unknown email and wrong password.
-            $errors['general'] = 'Invalid email or password.';
-        } catch (PDOException $e) {
-            logError($e->getMessage());
-            $errors['general'] = 'Something went wrong. Please try again.';
         }
     }
 }
@@ -96,11 +138,17 @@ require_once BASE_PATH . '/includes/header.php';
             <div class="alert-success">Account created. You can log in now.</div>
         <?php endif; ?>
 
+        <?php if (isset($_GET['timeout'])): ?>
+            <div class="alert-info">Your session expired. Please log in again.</div>
+        <?php endif; ?>
+
         <?php if (isset($errors['general'])): ?>
             <div class="alert-error"><?php echo e($errors['general']); ?></div>
         <?php endif; ?>
 
         <form id="auth-form" method="post" action="<?php echo BASE_URL; ?>/pages/login.php">
+            <?php echo csrfField(); ?>
+
             <div class="field<?php echo isset($errors['email']) ? ' has-error' : ''; ?>">
                 <label for="email">Email address</label>
                 <input type="email" id="email" name="email" autocomplete="username" value="<?php echo e($email); ?>">
