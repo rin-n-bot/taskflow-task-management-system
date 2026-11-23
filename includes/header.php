@@ -31,6 +31,7 @@ $has_action_dialogs = in_array($page_title, ['Tasks', 'Projects', 'Users'], true
                         <?php if (($_SESSION['role'] ?? '') === 'admin'): ?>
                             <a href="<?php echo BASE_URL; ?>/pages/projects/index.php">Projects</a>
                             <a href="<?php echo BASE_URL; ?>/pages/admin/users.php">Users</a>
+                            <a href="<?php echo BASE_URL; ?>/pages/admin/positions.php">Positions</a>
                         <?php endif; ?>
                         <a href="<?php echo BASE_URL; ?>/pages/profile.php">Profile</a>
                         <a href="<?php echo BASE_URL; ?>/pages/logout.php">Log out</a>

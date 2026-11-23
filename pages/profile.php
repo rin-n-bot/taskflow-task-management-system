@@ -30,6 +30,11 @@ if ($user !== []) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $user !== []) {
+    if (!verifyCsrf()) {
+        header('Location: ' . BASE_URL . '/pages/profile.php?msg=csrf_failed');
+        exit;
+    }
+
     $name = sanitize($_POST['name'] ?? '');
 
     if ($name === '') {
@@ -123,6 +128,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $user !== []) {
 
 if (($_GET['msg'] ?? '') === 'updated') {
     $notice = 'Profile updated.';
+} elseif (($_GET['msg'] ?? '') === 'csrf_failed') {
+    $notice = 'Invalid request. Please try again.';
 }
 
 $page_title = 'Profile';
@@ -151,6 +158,7 @@ require_once BASE_PATH . '/includes/header.php';
     <p><strong>Role:</strong> <?php echo e(ucfirst($user['role'])); ?></p>
 
     <form method="post" action="<?php echo BASE_URL; ?>/pages/profile.php" enctype="multipart/form-data">
+        <?php echo csrfField(); ?>
         <div class="field<?php echo isset($errors['name']) ? ' has-error' : ''; ?>">
             <label for="name">Name</label>
             <input type="text" id="name" name="name" maxlength="100" value="<?php echo e($name); ?>" required>
