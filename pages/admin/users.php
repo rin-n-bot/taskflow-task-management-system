@@ -14,6 +14,11 @@ $users = [];
 
 // Handle role change and delete (both POST, same page).
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!verifyCsrf()) {
+        header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=csrf_failed');
+        exit;
+    }
+
     $action = sanitize($_POST['action'] ?? '');
     $target_id = (int) ($_POST['user_id'] ?? 0);
 
@@ -24,31 +29,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors['general'] = 'Invalid user.';
         } elseif ($target_id === $own_id) {
             $errors['general'] = 'You cannot change your own role.';
-        } elseif (!in_array($new_role, ['admin', 'member'], true)) {
+        } elseif (!in_array($new_role, ['admin', 'manager', 'member'], true)) {
             $errors['general'] = 'Invalid role.';
         } else {
-            try {
-                $stmt = $pdo->prepare('UPDATE users SET role = ? WHERE id = ?');
-                $stmt->execute([$new_role, $target_id]);
+            // A user who belongs to a project cannot have their role changed.
+            $member_stmt = $pdo->prepare('SELECT id FROM project_members WHERE user_id = ? LIMIT 1');
+            $member_stmt->execute([$target_id]);
+            if ($member_stmt->fetch() !== false) {
+                $errors['general'] = 'Cannot change the role of a user who belongs to a project.';
+            } else {
+                try {
+                    $stmt = $pdo->prepare('UPDATE users SET role = ? WHERE id = ?');
+                    $stmt->execute([$new_role, $target_id]);
 
-                if ($stmt->rowCount() === 0) {
-                    // MySQL reports zero changed rows when the user already has this role.
-                    $check_stmt = $pdo->prepare('SELECT id FROM users WHERE id = ?');
-                    $check_stmt->execute([$target_id]);
+                    if ($stmt->rowCount() === 0) {
+                        // MySQL reports zero changed rows when the user already has this role.
+                        $check_stmt = $pdo->prepare('SELECT id FROM users WHERE id = ?');
+                        $check_stmt->execute([$target_id]);
 
-                    if ($check_stmt->fetch() === false) {
-                        header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=notfound');
-                    } else {
-                        header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=role_unchanged');
+                        if ($check_stmt->fetch() === false) {
+                            header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=notfound');
+                        } else {
+                            header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=role_unchanged');
+                        }
+                        exit;
                     }
-                    exit;
-                }
 
-                header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=role_changed');
-                exit;
-            } catch (PDOException $e) {
-                logError($e->getMessage());
-                $errors['general'] = 'Something went wrong. Please try again.';
+                    header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=role_changed');
+                    exit;
+                } catch (PDOException $e) {
+                    logError($e->getMessage());
+                    $errors['general'] = 'Something went wrong. Please try again.';
+                }
             }
         }
     } elseif ($action === 'delete_user') {
@@ -94,12 +106,13 @@ try {
     $users = [];
 }
 
-$roles = ['admin' => 'Admin', 'member' => 'Member'];
+$roles = ['admin' => 'Admin', 'manager' => 'Manager', 'member' => 'Member'];
 
 $notices = [
     'role_changed' => 'Role updated.',
     'role_unchanged' => 'This user already has that role.',
     'user_deleted' => 'User deleted.',
+    'csrf_failed' => 'Invalid request. Please try again.',
 ];
 
 $problems = [
@@ -164,6 +177,7 @@ require_once BASE_PATH . '/includes/header.php';
                                     <p>You cannot change or delete your own account.</p>
                                 <?php else: ?>
                                     <form method="post" action="<?php echo BASE_URL; ?>/pages/admin/users.php">
+                                        <?php echo csrfField(); ?>
                                         <input type="hidden" name="action" value="change_role">
                                         <input type="hidden" name="user_id" value="<?php echo (int) $user['id']; ?>">
                                         <select name="role" aria-label="Role for <?php echo e($user['name']); ?>">
@@ -176,6 +190,7 @@ require_once BASE_PATH . '/includes/header.php';
                                         <button type="submit" class="btn btn-primary">Change role</button>
                                     </form>
                                     <form method="post" action="<?php echo BASE_URL; ?>/pages/admin/users.php" onsubmit="return confirm('Delete this user? Their owned tasks and projects must be reassigned or deleted first.');">
+                                        <?php echo csrfField(); ?>
                                         <input type="hidden" name="action" value="delete_user">
                                         <input type="hidden" name="user_id" value="<?php echo (int) $user['id']; ?>">
                                         <button type="submit" class="btn btn-danger">Delete user</button>
