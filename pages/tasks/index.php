@@ -5,7 +5,9 @@ require_once BASE_PATH . '/includes/auth.php';
 
 requireLogin();
 
-$is_admin = (($_SESSION['role'] ?? '') === 'admin');
+$role = $_SESSION['role'] ?? '';
+$is_admin = $role === 'admin';
+$is_manager = $role === 'manager';
 $user_id = (int) $_SESSION['user_id'];
 
 $statuses = taskStatuses();
@@ -13,11 +15,27 @@ $priorities = taskPriorities();
 
 $status = sanitize($_GET['status'] ?? '');
 $priority = sanitize($_GET['priority'] ?? '');
-$project_id = (int) ($_GET['project_id'] ?? 0);
-$assignee_id = $is_admin ? (int) ($_GET['assignee_id'] ?? 0) : 0;
+$project_filter = filter_var(
+    $_GET['project_id'] ?? null,
+    FILTER_VALIDATE_INT,
+    ['options' => ['min_range' => 1]]
+);
+$project_id = $project_filter === false ? 0 : (int) $project_filter;
 $keyword = sanitize($_GET['keyword'] ?? '');
 
-// Ignore values that are not in the allowed lists.
+// The assignee filter is not offered to members.
+$assignee_id = 0;
+
+if ($is_admin || $is_manager) {
+    $assignee_filter = filter_var(
+        $_GET['assignee_id'] ?? null,
+        FILTER_VALIDATE_INT,
+        ['options' => ['min_range' => 1]]
+    );
+    $assignee_id = $assignee_filter === false ? 0 : (int) $assignee_filter;
+}
+
+// Ignore filter values that are not in the allowed lists.
 if (!isset($statuses[$status])) {
     $status = '';
 }
@@ -42,11 +60,16 @@ try {
     $where = [];
     $params = [];
 
-    // Members only ever see tasks assigned to them.
-    if (!$is_admin) {
+    // Role scoping happens in SQL so a guessed id or filter cannot widen it.
+    if ($is_manager) {
+        $where[] = "t.project_id IN (SELECT project_id FROM project_members WHERE user_id = ? AND project_role = 'manager')";
+        $params[] = $user_id;
+    } elseif (!$is_admin) {
         $where[] = 't.assigned_to = ?';
         $params[] = $user_id;
-    } elseif ($assignee_id > 0) {
+    }
+
+    if ($assignee_id > 0) {
         $where[] = 't.assigned_to = ?';
         $params[] = $assignee_id;
     }
@@ -81,12 +104,33 @@ try {
     $stmt->execute($params);
     $tasks = $stmt->fetchAll();
 
-    $stmt = $pdo->query('SELECT id, title FROM projects ORDER BY title');
-    $projects = $stmt->fetchAll();
-
     if ($is_admin) {
-        $stmt = $pdo->query("SELECT id, name FROM users WHERE role = 'member' ORDER BY name");
-        $members = $stmt->fetchAll();
+        $projects = $pdo->query('SELECT id, title FROM projects ORDER BY title')->fetchAll();
+        $members = $pdo->query("SELECT id, name FROM users WHERE role = 'member' ORDER BY name")->fetchAll();
+    } else {
+        $project_role = $is_manager ? 'manager' : 'member';
+        $stmt = $pdo->prepare(
+            'SELECT p.id, p.title
+             FROM projects p
+             JOIN project_members pm ON pm.project_id = p.id
+             WHERE pm.user_id = ? AND pm.project_role = ?
+             ORDER BY p.title'
+        );
+        $stmt->execute([$user_id, $project_role]);
+        $projects = $stmt->fetchAll();
+
+        if ($is_manager) {
+            $stmt = $pdo->prepare(
+                "SELECT DISTINCT u.id, u.name
+                 FROM users u
+                 JOIN project_members pm ON pm.user_id = u.id
+                 WHERE pm.project_role = 'member'
+                   AND pm.project_id IN (SELECT project_id FROM project_members WHERE user_id = ? AND project_role = 'manager')
+                 ORDER BY u.name"
+            );
+            $stmt->execute([$user_id]);
+            $members = $stmt->fetchAll();
+        }
     }
 } catch (PDOException $e) {
     logError($e->getMessage());
@@ -95,19 +139,11 @@ try {
 
 $problems = [
     'notfound' => 'Task not found.',
-    'forbidden' => 'You do not have access to that task.',
     'db' => 'Something went wrong. Please try again.',
 ];
 
-$notices = [
-    'created' => 'Task created.',
-    'updated' => 'Task updated.',
-    'deleted' => 'Task deleted.',
-];
-
-$code = $_GET['msg'] ?? '';
+$code = sanitize($_GET['msg'] ?? '');
 $problem = $problems[$code] ?? '';
-$notice = $notices[$code] ?? '';
 
 $has_filters = $status !== '' || $priority !== ''
     || $project_id > 0 || $assignee_id > 0 || $keyword !== '';
@@ -118,22 +154,12 @@ require_once BASE_PATH . '/includes/header.php';
 
 <h1>Tasks</h1>
 
-<?php if ($notice !== ''): ?>
-    <div class="alert-success"><?php echo e($notice); ?></div>
-<?php endif; ?>
-
 <?php if ($problem !== ''): ?>
     <div class="alert-error"><?php echo e($problem); ?></div>
 <?php endif; ?>
 
 <?php if ($db_error !== ''): ?>
     <div class="alert-error"><?php echo e($db_error); ?></div>
-<?php endif; ?>
-
-<?php if ($is_admin): ?>
-    <div class="row">
-        <a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/tasks/create.php">New task</a>
-    </div>
 <?php endif; ?>
 
 <form method="get" action="<?php echo BASE_URL; ?>/pages/tasks/index.php" class="row">
@@ -173,7 +199,7 @@ require_once BASE_PATH . '/includes/header.php';
         </select>
     </div>
 
-    <?php if ($is_admin): ?>
+    <?php if ($is_admin || $is_manager): ?>
         <div class="field">
             <label for="assignee_id">Assignee</label>
             <select id="assignee_id" name="assignee_id">
@@ -233,7 +259,7 @@ require_once BASE_PATH . '/includes/header.php';
                     <td>
                         <button type="button" class="btn" aria-label="Open actions for <?php echo e($task['title']); ?>" aria-haspopup="dialog" aria-controls="task-actions-<?php echo (int) $task['id']; ?>" data-action-dialog="task-actions-<?php echo (int) $task['id']; ?>">&#8942;</button>
                         <dialog id="task-actions-<?php echo (int) $task['id']; ?>" aria-labelledby="task-actions-title-<?php echo (int) $task['id']; ?>">
-                            <div>
+                         <div>
                                 <header>
                                     <h2 id="task-actions-title-<?php echo (int) $task['id']; ?>">Task actions</h2>
                                     <form method="dialog">
@@ -242,13 +268,6 @@ require_once BASE_PATH . '/includes/header.php';
                                 </header>
                                 <p><?php echo e($task['title']); ?></p>
                                 <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">View</a>
-                                <?php if ($is_admin): ?>
-                                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>">Edit</a>
-                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/delete.php" onsubmit="return confirm('Delete this task? Its comments will also be deleted.');">
-                                        <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
-                                        <button type="submit" class="btn btn-danger">Delete</button>
-                                    </form>
-                                <?php endif; ?>
                             </div>
                         </dialog>
                     </td>

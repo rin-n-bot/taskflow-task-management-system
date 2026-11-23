@@ -5,26 +5,37 @@ require_once BASE_PATH . '/includes/auth.php';
 
 requireLogin();
 
-$is_admin = (($_SESSION['role'] ?? '') === 'admin');
 $user_id = (int) $_SESSION['user_id'];
-$id = (int) ($_GET['id'] ?? 0);
+$is_admin = ($_SESSION['role'] ?? '') === 'admin';
+$raw_id = $_GET['id'] ?? null;
+$id = filter_var($raw_id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
-if ($id <= 0) {
+if ($id === false) {
     header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=notfound');
     exit;
 }
 
 try {
-    $stmt = $pdo->prepare(
-        'SELECT t.id, t.title, t.description, t.priority, t.status, t.due_date,
-                t.created_at, t.assigned_to, t.project_id,
-                p.title AS project_title, u.name AS assignee_name
-         FROM tasks t
-         JOIN projects p ON t.project_id = p.id
-         JOIN users u ON t.assigned_to = u.id
-         WHERE t.id = ?'
-    );
-    $stmt->execute([$id]);
+    $sql = 'SELECT t.id, t.title, t.description, t.priority, t.status, t.due_date,
+                   t.created_at, t.assigned_to, t.project_id,
+                   p.title AS project_title, u.name AS assignee_name
+            FROM tasks t
+            JOIN projects p ON p.id = t.project_id
+            JOIN users u ON u.id = t.assigned_to
+            WHERE t.id = ?';
+    $params = [(int) $id];
+
+    // Restrict task visibility in SQL before checking the project's membership.
+    if (($_SESSION['role'] ?? '') === 'manager') {
+        $sql .= " AND t.project_id IN (SELECT project_id FROM project_members WHERE user_id = ? AND project_role = 'manager')";
+        $params[] = $user_id;
+    } elseif (!$is_admin) {
+        $sql .= ' AND t.assigned_to = ?';
+        $params[] = $user_id;
+    }
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
     $task = $stmt->fetch();
 } catch (PDOException $e) {
     logError($e->getMessage());
@@ -37,88 +48,62 @@ if (!$task) {
     exit;
 }
 
-// Members may only open tasks assigned to them.
-if (!$is_admin && (int) $task['assigned_to'] !== $user_id) {
-    header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=forbidden');
+$access = requireProjectAccess(
+    (int) $task['project_id'],
+    [],
+    '/pages/tasks/index.php?msg=notfound'
+);
+
+// A member must be assigned to this task, even if they belong to its project.
+if ($access === 'member' && (int) $task['assigned_to'] !== $user_id) {
+    header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=notfound');
     exit;
 }
 
-$statuses = taskStatuses();
-$priorities = taskPriorities();
+$can_start = $is_admin
+    || ($access === 'member' && (int) $task['assigned_to'] === $user_id);
 $errors = [];
 
-// Add a comment: admin or the assigned member may comment on this task.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (isset($_POST['status'])) {
-        $new_status = sanitize($_POST['status'] ?? '');
-
-        if (!isset($statuses[$new_status])) {
-            $errors['status'] = 'Choose a valid status.';
-        } else {
-            try {
-                $stmt = $pdo->prepare('UPDATE tasks SET status = ? WHERE id = ?');
-                $stmt->execute([$new_status, $id]);
-
-                header('Location: ' . BASE_URL . '/pages/tasks/view.php?id=' . $id . '&msg=updated');
-                exit;
-            } catch (PDOException $e) {
-                logError($e->getMessage());
-                $errors['general'] = 'Something went wrong. Please try again.';
-            }
-        }
+    if (!verifyCsrf()) {
+        $errors['general'] = 'Your session expired. Please refresh and try again.';
+    } elseif (sanitize($_POST['action'] ?? '') !== 'start' || !$can_start) {
+        $errors['general'] = 'You cannot start this task.';
     } else {
-        // Add a comment: admin or the assigned member may comment on this task.
-        $body = sanitize($_POST['body'] ?? '');
+        try {
+            // Only a todo task can be started; rowCount blocks repeat requests.
+            $sql = "UPDATE tasks SET status = 'in_progress' WHERE id = ? AND status = 'todo'";
+            $params = [(int) $id];
 
-        if ($body === '') {
-            $errors['body'] = 'Comment is required.';
-        } else {
-            try {
-                $stmt = $pdo->prepare(
-                    'INSERT INTO comments (task_id, user_id, body) VALUES (?, ?, ?)'
-                );
-                $stmt->execute([$id, $user_id, $body]);
-
-                header('Location: ' . BASE_URL . '/pages/tasks/view.php?id=' . $id . '&msg=comment_added');
-                exit;
-            } catch (PDOException $e) {
-                logError($e->getMessage());
-                $errors['general'] = 'Something went wrong. Please try again.';
+            if (!$is_admin) {
+                $sql .= ' AND assigned_to = ?';
+                $params[] = $user_id;
             }
+
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+
+            if ($stmt->rowCount() === 0) {
+                $errors['general'] = 'This task cannot be started.';
+            } else {
+                header('Location: ' . BASE_URL . '/pages/tasks/view.php?id=' . (int) $id . '&msg=started');
+                exit;
+            }
+        } catch (PDOException $e) {
+            logError($e->getMessage());
+            $errors['general'] = 'Something went wrong. Please try again.';
         }
     }
 }
 
-try {
-    $stmt = $pdo->prepare(
-        'SELECT c.id, c.user_id, c.body, c.created_at, u.name AS commenter_name
-         FROM comments c
-         JOIN users u ON c.user_id = u.id
-         WHERE c.task_id = ?
-         ORDER BY c.created_at DESC'
-    );
-    $stmt->execute([$id]);
-    $comments = $stmt->fetchAll();
-} catch (PDOException $e) {
-    logError($e->getMessage());
-    $db_error = 'Something went wrong. Please try again.';
-    $comments = [];
-}
-
-$notices = [
-    'updated'        => 'Task status updated.',
-    'comment_added'  => 'Comment added.',
-    'comment_deleted' => 'Comment deleted.',
-];
-
+$statuses = taskStatuses();
+$priorities = taskPriorities();
+$notices = ['started' => 'Task started.'];
 $problems = [
-    'notfound'      => 'Task not found.',
-    'forbidden'     => 'You do not have access to that task.',
-    'comment_forbidden' => 'You can only delete your own comments.',
-    'db'            => 'Something went wrong. Please try again.',
+    'db' => 'Something went wrong. Please try again.',
+    'notfound' => 'Task not found.',
 ];
-
-$code = $_GET['msg'] ?? '';
+$code = sanitize($_GET['msg'] ?? '');
 $notice = $notices[$code] ?? '';
 $problem = $problems[$code] ?? '';
 
@@ -134,10 +119,6 @@ require_once BASE_PATH . '/includes/header.php';
 
 <?php if ($problem !== ''): ?>
     <div class="alert-error"><?php echo e($problem); ?></div>
-<?php endif; ?>
-
-<?php if (isset($db_error)): ?>
-    <div class="alert-error"><?php echo e($db_error); ?></div>
 <?php endif; ?>
 
 <?php if (isset($errors['general'])): ?>
@@ -176,70 +157,13 @@ require_once BASE_PATH . '/includes/header.php';
     </tbody>
 </table>
 
-<h2>Comments</h2>
-
-<?php if (empty($comments)): ?>
-    <p class="empty">No comments yet.</p>
-<?php else: ?>
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Commenter</th>
-                <th>Comment</th>
-                <th>Posted</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php foreach ($comments as $comment): ?>
-                <tr>
-                    <td><?php echo e($comment['commenter_name']); ?></td>
-                    <td><?php echo nl2br(e($comment['body'])); ?></td>
-                    <td><?php echo e(date('M j, Y \a\t H:i', strtotime($comment['created_at']))); ?></td>
-                    <td>
-                        <?php if ($is_admin || (int) $comment['user_id'] === $user_id): ?>
-                            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/comment_delete.php" onsubmit="return confirm('Delete this comment?');">
-                                <input type="hidden" name="id" value="<?php echo (int) $comment['id']; ?>">
-                                <input type="hidden" name="task_id" value="<?php echo (int) $task['id']; ?>">
-                                <button type="submit" class="btn btn-danger">Delete</button>
-                            </form>
-                        <?php endif; ?>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-        </tbody>
-    </table>
+<?php if ($task['status'] === 'todo' && $can_start): ?>
+    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>" class="row">
+        <?php echo csrfField(); ?>
+        <input type="hidden" name="action" value="start">
+        <button type="submit" class="btn btn-primary">Start</button>
+    </form>
 <?php endif; ?>
-
-<form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">
-    <div class="field<?php echo isset($errors['body']) ? ' has-error' : ''; ?>">
-        <label for="body">Add a comment</label>
-        <textarea id="body" name="body" rows="3"><?php echo isset($_POST['body']) ? e(sanitize($_POST['body'])) : ''; ?></textarea>
-        <?php if (isset($errors['body'])): ?>
-            <span class="error"><?php echo e($errors['body']); ?></span>
-        <?php endif; ?>
-    </div>
-
-    <button type="submit" class="btn btn-primary">Add comment</button>
-</form>
-
-<form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>" class="row">
-    <div class="field<?php echo isset($errors['status']) ? ' has-error' : ''; ?>">
-        <label for="status">Update status</label>
-        <select id="status" name="status">
-            <?php foreach ($statuses as $value => $label): ?>
-                <option value="<?php echo e($value); ?>" <?php echo $task['status'] === $value ? 'selected' : ''; ?>>
-                    <?php echo e($label); ?>
-                </option>
-            <?php endforeach; ?>
-        </select>
-        <?php if (isset($errors['status'])): ?>
-            <span class="error"><?php echo e($errors['status']); ?></span>
-        <?php endif; ?>
-    </div>
-
-    <button type="submit" class="btn btn-primary">Save status</button>
-</form>
 
 <p><a href="<?php echo BASE_URL; ?>/pages/tasks/index.php">Back to tasks</a></p>
 

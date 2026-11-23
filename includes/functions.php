@@ -221,6 +221,7 @@ function taskStatuses()
     return [
         'todo' => 'To do',
         'in_progress' => 'In progress',
+        'in_review' => 'In review',
         'done' => 'Done',
     ];
 }
