@@ -62,15 +62,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
 
                         if (password_verify($password, $user['password_hash'])) {
+                            $stmt = $pdo->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?');
+                            $stmt->execute([(int) $user['id']]);
+
                             // New session id after login prevents session fixation.
                             session_regenerate_id(true);
                             $_SESSION['user_id'] = (int) $user['id'];
                             $_SESSION['name'] = $user['name'];
                             $_SESSION['role'] = $user['role'];
                             $_SESSION['last_activity'] = time();
-
-                            $stmt = $pdo->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?');
-                            $stmt->execute([(int) $user['id']]);
 
                             if ($remember) {
                                 setcookie('remember_email', $email, [
