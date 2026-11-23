@@ -1,3 +1,6 @@
 logs/*.log
 uploads/*
 !uploads/.htaccess
+!uploads/submissions/
+uploads/submissions/*
+!uploads/submissions/.htaccess

@@ -346,3 +346,162 @@ function validateTaskAssignees($pdo, $project_id, $assignee_ids)
         'assignee_ids' => $clean_ids,
     ];
 }
+
+// Submission upload limits.
+define('SUBMISSION_MAX_FILES', 3);
+define('SUBMISSION_MAX_BYTES', 5 * 1024 * 1024);
+
+// Allowed submission types: extension => accepted real MIME types.
+function submissionFileTypes()
+{
+    return [
+        'pdf' => ['application/pdf'],
+        'png' => ['image/png'],
+        'jpg' => ['image/jpeg'],
+        'jpeg' => ['image/jpeg'],
+        'docx' => [
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/zip',
+        ],
+        'xlsx' => [
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/zip',
+        ],
+        'pptx' => [
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'application/zip',
+        ],
+        'txt' => ['text/plain'],
+    ];
+}
+
+// Validate, store, and record submission files. Returns errors and saved paths.
+function saveSubmissionFiles($pdo, $submission_id, $files)
+{
+    $errors = [];
+    $saved_paths = [];
+    $types = submissionFileTypes();
+    $upload_dir = BASE_PATH . '/uploads/submissions';
+
+    // Ignore empty file slots in the multi-file input.
+    $chosen = [];
+
+    foreach ($files as $file) {
+        if ((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $chosen[] = $file;
+        }
+    }
+
+    if (empty($chosen)) {
+        return ['errors' => ['files' => 'Choose at least one file.'], 'saved_paths' => []];
+    }
+
+    if (count($chosen) > SUBMISSION_MAX_FILES) {
+        return ['errors' => ['files' => 'You can upload at most 3 files.'], 'saved_paths' => []];
+    }
+
+    if (!is_dir($upload_dir)) {
+        if (!mkdir($upload_dir, 0777, true) && !is_dir($upload_dir)) {
+            return ['errors' => ['files' => 'Something went wrong. Please try again.'], 'saved_paths' => []];
+        }
+    }
+
+    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+
+    if ($finfo === false) {
+        return ['errors' => ['files' => 'Something went wrong. Please try again.'], 'saved_paths' => []];
+    }
+
+    $stmt = $pdo->prepare(
+        'INSERT INTO submission_files (submission_id, stored_name, original_name, mime_type, file_size)
+         VALUES (?, ?, ?, ?, ?)'
+    );
+
+    foreach ($chosen as $file) {
+        $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        $original_name = basename((string) ($file['name'] ?? ''));
+        $tmp_name = (string) ($file['tmp_name'] ?? '');
+        $size = (int) ($file['size'] ?? 0);
+        $extension = strtolower(pathinfo($original_name, PATHINFO_EXTENSION));
+
+        if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE) {
+            $errors['files'] = 'Each file must be 5 MB or smaller.';
+            break;
+        }
+
+        if ($error !== UPLOAD_ERR_OK) {
+            $errors['files'] = 'A file could not be uploaded. Please try again.';
+            break;
+        }
+
+        if ($original_name === '' || !isset($types[$extension])) {
+            $errors['files'] = 'Allowed types: PDF, PNG, JPG, DOCX, XLSX, PPTX, TXT.';
+            break;
+        }
+
+        if (mb_strlen($original_name) > 255) {
+            $errors['files'] = 'File names must be 255 characters or fewer.';
+            break;
+        }
+
+        if ($size <= 0) {
+            $errors['files'] = 'One of the files is empty.';
+            break;
+        }
+
+        if ($size > SUBMISSION_MAX_BYTES) {
+            $errors['files'] = 'Each file must be 5 MB or smaller.';
+            break;
+        }
+
+        $mime_type = finfo_file($finfo, $tmp_name);
+
+        if ($mime_type === false || !in_array($mime_type, $types[$extension], true)) {
+            $errors['files'] = 'The file type does not match its extension.';
+            break;
+        }
+
+        // A random server-made name; the client name is only stored for display.
+        $stored_name = bin2hex(random_bytes(16)) . '.' . $extension;
+        $target = $upload_dir . '/' . $stored_name;
+
+        if (!move_uploaded_file($tmp_name, $target)) {
+            $errors['files'] = 'A file could not be saved. Please try again.';
+            break;
+        }
+
+        $actual_size = filesize($target);
+
+        if ($actual_size === false || $actual_size > SUBMISSION_MAX_BYTES) {
+            unlink($target);
+            $errors['files'] = 'Each file must be 5 MB or smaller.';
+            break;
+        }
+
+        try {
+            $stmt->execute([(int) $submission_id, $stored_name, $original_name, $mime_type, $actual_size]);
+        } catch (PDOException $e) {
+            unlink($target);
+            logError($e->getMessage());
+            $errors['files'] = 'Something went wrong. Please try again.';
+            break;
+        }
+
+        $saved_paths[] = $target;
+    }
+
+    finfo_close($finfo);
+
+    // A failed submit leaves no files behind.
+    if (!empty($errors)) {
+        foreach ($saved_paths as $path) {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+
+        $saved_paths = [];
+    }
+
+    return ['errors' => $errors, 'saved_paths' => $saved_paths];
+}
