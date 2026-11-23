@@ -3,6 +3,10 @@
 // Trim user input; escaping happens on output with e(), never here.
 function sanitize($value)
 {
+    if (!is_scalar($value)) {
+        return '';
+    }
+
     return trim((string) $value);
 }
 
@@ -95,6 +99,120 @@ function validateProject($data)
     }
 
     return $errors;
+}
+
+// Validate a project's manager and members; return errors plus cleaned ids.
+function validateProjectTeam($pdo, $data)
+{
+    $errors = [];
+    $manager_id = filter_var(
+        $data['manager_id'] ?? null,
+        FILTER_VALIDATE_INT,
+        ['options' => ['min_range' => 1]]
+    );
+    $manager_id = $manager_id === false ? 0 : (int) $manager_id;
+    $raw_member_ids = $data['member_ids'] ?? [];
+    $member_ids = [];
+
+    if (!is_array($raw_member_ids)) {
+        $raw_member_ids = [];
+    }
+
+    foreach ($raw_member_ids as $member_id) {
+        $member_id = filter_var(
+            $member_id,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+
+        if ($member_id === false) {
+            $errors['member_ids'] = 'Choose valid members.';
+        } elseif (!in_array((int) $member_id, $member_ids, true)) {
+            $member_ids[] = (int) $member_id;
+        }
+    }
+
+    if ($manager_id <= 0) {
+        $errors['manager_id'] = 'Choose a manager.';
+    }
+
+    if (in_array($manager_id, $member_ids, true)) {
+        $errors['member_ids'] = 'The manager cannot also be a member.';
+    }
+
+    if (empty($errors)) {
+        $stmt = $pdo->prepare("SELECT id FROM users WHERE id = ? AND role = 'manager'");
+        $stmt->execute([$manager_id]);
+
+        if (!$stmt->fetch()) {
+            $errors['manager_id'] = 'Choose a valid manager.';
+        }
+
+        $stmt = $pdo->prepare("SELECT id FROM users WHERE id = ? AND role = 'member'");
+
+        foreach ($member_ids as $member_id) {
+            $stmt->execute([$member_id]);
+
+            if (!$stmt->fetch()) {
+                $errors['member_ids'] = 'Choose valid members.';
+                break;
+            }
+        }
+    }
+
+    return [
+        'errors' => $errors,
+        'manager_id' => $manager_id,
+        'member_ids' => $member_ids,
+    ];
+}
+
+// Replace a project's team with one manager and the given members.
+function saveProjectTeam($pdo, $project_id, $manager_id, $member_ids)
+{
+    // Keep positions for members who stay on the project during an edit.
+    $stmt = $pdo->prepare('SELECT user_id, position_id FROM project_members WHERE project_id = ?');
+    $stmt->execute([(int) $project_id]);
+    $positions_by_user = [];
+
+    foreach ($stmt->fetchAll() as $row) {
+        if ($row['position_id'] !== null) {
+            $positions_by_user[(int) $row['user_id']] = (int) $row['position_id'];
+        }
+    }
+
+    $stmt = $pdo->prepare('DELETE FROM project_members WHERE project_id = ?');
+    $stmt->execute([(int) $project_id]);
+
+    $stmt = $pdo->prepare(
+        'INSERT INTO project_members (project_id, user_id, project_role, position_id)
+         VALUES (?, ?, ?, ?)'
+    );
+    $stmt->execute([(int) $project_id, (int) $manager_id, 'manager', null]);
+
+    foreach ($member_ids as $member_id) {
+        $member_id = (int) $member_id;
+        $position_id = $positions_by_user[$member_id] ?? null;
+        $stmt->execute([(int) $project_id, $member_id, 'member', $position_id]);
+    }
+}
+
+// Load a project's manager id and member ids.
+function getProjectTeam($pdo, $project_id)
+{
+    $team = ['manager_id' => 0, 'member_ids' => []];
+    $stmt = $pdo->prepare('SELECT user_id, project_role FROM project_members WHERE project_id = ?');
+    $stmt->execute([(int) $project_id]);
+
+    foreach ($stmt->fetchAll() as $row) {
+        if ($row['project_role'] === 'manager') {
+            $team['manager_id'] = (int) $row['user_id'];
+        } else {
+            $team['member_ids'][] = (int) $row['user_id'];
+        }
+    }
+
+    return $team;
 }
 
 // Allowed task statuses with their display labels.

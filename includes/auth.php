@@ -79,7 +79,61 @@ function requireRole($role)
     requireLogin();
 
     if (($_SESSION['role'] ?? '') !== $role) {
-        header('Location: ' . BASE_URL . '/pages/dashboard.php');
+        header('Location: ' . BASE_URL . '/pages/dashboard.php?msg=forbidden');
         exit;
     }
+}
+
+// Return 'admin', 'manager', 'member', or null for this project.
+function getProjectAccess($project_id, $user_id)
+{
+    global $pdo;
+
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT u.role AS global_role, pm.project_role
+             FROM projects p
+             JOIN users u ON u.id = ?
+             LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = u.id
+             WHERE p.id = ?'
+        );
+        $stmt->execute([(int) $user_id, (int) $project_id]);
+        $row = $stmt->fetch();
+    } catch (PDOException $e) {
+        logError($e->getMessage());
+        return null;
+    }
+
+    if (!$row) {
+        return null;
+    }
+
+    if ($row['global_role'] === 'admin') {
+        return 'admin';
+    }
+
+    if ($row['project_role'] === 'manager') {
+        return 'manager';
+    }
+
+    if ($row['project_role'] === 'member') {
+        return 'member';
+    }
+
+    return null;
+}
+
+// Require access to a project; optionally restrict to specific access levels.
+function requireProjectAccess($project_id, $allowed_roles = [], $not_found_path = '/pages/dashboard.php?msg=notfound')
+{
+    requireLogin();
+
+    $access = getProjectAccess((int) $project_id, (int) $_SESSION['user_id']);
+
+    if ($access === null || (!empty($allowed_roles) && !in_array($access, $allowed_roles, true))) {
+        header('Location: ' . BASE_URL . $not_found_path);
+        exit;
+    }
+
+    return $access;
 }
