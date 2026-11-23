@@ -236,31 +236,35 @@ function taskPriorities()
     ];
 }
 
-// Validate task input and return field => message errors.
+// Validate the shared task fields; assignees are checked separately.
 function validateTask($data)
 {
     $errors = [];
-    $project_id = (int) ($data['project_id'] ?? 0);
-    $assigned_to = (int) ($data['assigned_to'] ?? 0);
+    $project_id = filter_var(
+        $data['project_id'] ?? null,
+        FILTER_VALIDATE_INT,
+        ['options' => ['min_range' => 1]]
+    );
     $title = sanitize($data['title'] ?? '');
+    $description = sanitize($data['description'] ?? '');
     $priority = sanitize($data['priority'] ?? '');
     $status = sanitize($data['status'] ?? '');
     $due_date = sanitize($data['due_date'] ?? '');
     $priorities = taskPriorities();
     $statuses = taskStatuses();
 
-    if ($project_id <= 0) {
+    if ($project_id === false) {
         $errors['project_id'] = 'Choose a project.';
-    }
-
-    if ($assigned_to <= 0) {
-        $errors['assigned_to'] = 'Choose a member.';
     }
 
     if ($title === '') {
         $errors['title'] = 'Title is required.';
     } elseif (mb_strlen($title) > 150) {
         $errors['title'] = 'Title must be 150 characters or fewer.';
+    }
+
+    if (mb_strlen($description) > 1000) {
+        $errors['description'] = 'Description must be 1000 characters or fewer.';
     }
 
     if (!isset($priorities[$priority])) {
@@ -283,4 +287,62 @@ function validateTask($data)
     }
 
     return $errors;
+}
+
+// User ids of a project's members (not its manager).
+function getProjectMemberIds($pdo, $project_id)
+{
+    $stmt = $pdo->prepare("SELECT user_id FROM project_members WHERE project_id = ? AND project_role = 'member'");
+    $stmt->execute([(int) $project_id]);
+
+    $ids = [];
+
+    foreach ($stmt->fetchAll() as $row) {
+        $ids[] = (int) $row['user_id'];
+    }
+
+    return $ids;
+}
+
+// Keep only valid assignees; every one must belong to the task's project.
+function validateTaskAssignees($pdo, $project_id, $assignee_ids)
+{
+    $errors = [];
+    $clean_ids = [];
+
+    if (!is_array($assignee_ids)) {
+        $assignee_ids = [];
+    }
+
+    foreach ($assignee_ids as $assignee_id) {
+        $assignee_id = filter_var(
+            $assignee_id,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+
+        if ($assignee_id === false) {
+            $errors['assigned_to'] = 'Choose valid members.';
+        } elseif (!in_array((int) $assignee_id, $clean_ids, true)) {
+            $clean_ids[] = (int) $assignee_id;
+        }
+    }
+
+    if (empty($clean_ids)) {
+        $errors['assigned_to'] = 'Choose at least one member.';
+    } else {
+        $member_ids = getProjectMemberIds($pdo, $project_id);
+
+        foreach ($clean_ids as $assignee_id) {
+            if (!in_array($assignee_id, $member_ids, true)) {
+                $errors['assigned_to'] = 'The assignee must be a member of the selected project.';
+                break;
+            }
+        }
+    }
+
+    return [
+        'errors' => $errors,
+        'assignee_ids' => $clean_ids,
+    ];
 }

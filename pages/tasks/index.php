@@ -140,10 +140,15 @@ try {
 $problems = [
     'notfound' => 'Task not found.',
     'db' => 'Something went wrong. Please try again.',
+    'created' => 'Task created.',
+    'updated' => 'Task updated.',
+    'deleted' => 'Task deleted.',
+    'csrf' => 'Your session expired. Please try again.',
 ];
 
 $code = sanitize($_GET['msg'] ?? '');
 $problem = $problems[$code] ?? '';
+$success_messages = ['created', 'updated', 'deleted'];
 
 $has_filters = $status !== '' || $priority !== ''
     || $project_id > 0 || $assignee_id > 0 || $keyword !== '';
@@ -154,8 +159,12 @@ require_once BASE_PATH . '/includes/header.php';
 
 <h1>Tasks</h1>
 
+<?php if ($is_admin || $is_manager): ?>
+    <p><a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/tasks/create.php">New task</a></p>
+<?php endif; ?>
+
 <?php if ($problem !== ''): ?>
-    <div class="alert-error"><?php echo e($problem); ?></div>
+    <div class="<?php echo in_array($code, $success_messages, true) ? 'alert-success' : 'alert-error'; ?>"><?php echo e($problem); ?></div>
 <?php endif; ?>
 
 <?php if ($db_error !== ''): ?>
@@ -259,7 +268,7 @@ require_once BASE_PATH . '/includes/header.php';
                     <td>
                         <button type="button" class="btn" aria-label="Open actions for <?php echo e($task['title']); ?>" aria-haspopup="dialog" aria-controls="task-actions-<?php echo (int) $task['id']; ?>" data-action-dialog="task-actions-<?php echo (int) $task['id']; ?>">&#8942;</button>
                         <dialog id="task-actions-<?php echo (int) $task['id']; ?>" aria-labelledby="task-actions-title-<?php echo (int) $task['id']; ?>">
-                         <div>
+                            <div>
                                 <header>
                                     <h2 id="task-actions-title-<?php echo (int) $task['id']; ?>">Task actions</h2>
                                     <form method="dialog">
@@ -268,6 +277,14 @@ require_once BASE_PATH . '/includes/header.php';
                                 </header>
                                 <p><?php echo e($task['title']); ?></p>
                                 <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">View</a>
+                                <?php if ($is_admin || $is_manager): ?>
+                                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>">Edit</a>
+                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/delete.php" onsubmit="return confirm('Delete this task and its related submissions and comments?');">
+                                        <?php echo csrfField(); ?>
+                                        <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
+                                        <button type="submit" class="btn btn-danger">Delete</button>
+                                    </form>
+                                <?php endif; ?>
                             </div>
                         </dialog>
                     </td>
