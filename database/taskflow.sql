@@ -1,4 +1,4 @@
--- Task Flow database schema and admin bootstrap account.
+-- Task Flow database schema and bootstrap data.
 -- Import with: mysql -u root < database/taskflow.sql
 
 CREATE DATABASE IF NOT EXISTS taskflow
@@ -10,18 +10,30 @@ USE taskflow;
 SET NAMES utf8mb4;
 
 -- Importing this file drops and recreates every table, resetting all database data.
+DROP TABLE IF EXISTS submission_files;
+DROP TABLE IF EXISTS submissions;
 DROP TABLE IF EXISTS comments;
 DROP TABLE IF EXISTS tasks;
+DROP TABLE IF EXISTS project_members;
 DROP TABLE IF EXISTS projects;
 DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS positions;
+
+CREATE TABLE positions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(100) NOT NULL UNIQUE,
+    level TINYINT UNSIGNED NOT NULL
+) ENGINE = InnoDB;
 
 CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
     email VARCHAR(150) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    role ENUM('admin', 'member') NOT NULL DEFAULT 'member',
+    role ENUM('admin', 'manager', 'member') NOT NULL DEFAULT 'member',
     avatar VARCHAR(255) NULL,
+    failed_logins TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    locked_until DATETIME NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE = InnoDB;
 
@@ -36,6 +48,26 @@ CREATE TABLE projects (
         ON DELETE RESTRICT
 ) ENGINE = InnoDB;
 
+CREATE TABLE project_members (
+    project_id INT NOT NULL,
+    user_id INT NOT NULL,
+    project_role ENUM('manager', 'member') NOT NULL DEFAULT 'member',
+    position_id INT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    manager_slot INT AS (IF(project_role = 'manager', project_id, NULL)) VIRTUAL,
+    PRIMARY KEY (project_id, user_id),
+    UNIQUE KEY uq_project_manager (manager_slot),
+    CONSTRAINT fk_project_members_project
+        FOREIGN KEY (project_id) REFERENCES projects (id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_project_members_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_project_members_position
+        FOREIGN KEY (position_id) REFERENCES positions (id)
+        ON DELETE RESTRICT
+) ENGINE = InnoDB;
+
 CREATE TABLE tasks (
     id INT AUTO_INCREMENT PRIMARY KEY,
     project_id INT NOT NULL,
@@ -43,15 +75,20 @@ CREATE TABLE tasks (
     title VARCHAR(150) NOT NULL,
     description TEXT NULL,
     priority ENUM('low', 'medium', 'high') NOT NULL DEFAULT 'medium',
-    status ENUM('todo', 'in_progress', 'done') NOT NULL DEFAULT 'todo',
+    status ENUM('todo', 'in_progress', 'in_review', 'done') NOT NULL DEFAULT 'todo',
     due_date DATE NOT NULL,
+    reviewed_by INT NULL,
+    reviewed_at DATETIME NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_tasks_project
         FOREIGN KEY (project_id) REFERENCES projects (id)
         ON DELETE CASCADE,
     CONSTRAINT fk_tasks_assigned_to
         FOREIGN KEY (assigned_to) REFERENCES users (id)
-        ON DELETE RESTRICT
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_tasks_reviewed_by
+        FOREIGN KEY (reviewed_by) REFERENCES users (id)
+        ON DELETE SET NULL
 ) ENGINE = InnoDB;
 
 CREATE TABLE comments (
@@ -68,7 +105,40 @@ CREATE TABLE comments (
         ON DELETE CASCADE
 ) ENGINE = InnoDB;
 
--- Seed only the admin account. All other demo records should be created through the website.
+CREATE TABLE submissions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    task_id INT NOT NULL,
+    user_id INT NOT NULL,
+    note VARCHAR(500) NULL,
+    submitted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_submissions_task
+        FOREIGN KEY (task_id) REFERENCES tasks (id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_submissions_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON DELETE RESTRICT
+) ENGINE = InnoDB;
+
+CREATE TABLE submission_files (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    submission_id INT NOT NULL,
+    stored_name VARCHAR(64) NOT NULL UNIQUE,
+    original_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    file_size INT UNSIGNED NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_submission_files_submission
+        FOREIGN KEY (submission_id) REFERENCES submissions (id)
+        ON DELETE CASCADE
+) ENGINE = InnoDB;
+
+-- Seed the positions reference rows and the single admin account.
+INSERT INTO positions (id, title, level) VALUES
+(1, 'CEO', 1),
+(2, 'Team Leader', 2),
+(3, 'Developer', 3),
+(4, 'UI/UX', 3);
+
 INSERT INTO users (id, name, email, password_hash, role, avatar) VALUES
 (1, 'Alex Cruz', 'admin@taskflow.test',
- '$2y$10$.LG9hTYRVK4ZHy1n5xXaMetl6JVXv14ZWPmqrqtIEFVQqg93kCadq', 'admin', NULL);
+ '$2y$10$.LG9hTYRVK4ZHy1n5xXaMetl6JVXv14ZWPmqrqtIEFVQqg93Kcadq', 'admin', NULL);
