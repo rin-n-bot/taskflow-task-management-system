@@ -67,7 +67,11 @@ $can_submit = $access === 'member'
     && (int) $task['assigned_to'] === $user_id
     && in_array($task['status'], ['todo', 'in_progress'], true);
 $can_review = $access === 'admin' || $access === 'manager';
+$can_comment = $access === 'admin'
+    || $access === 'manager'
+    || ($access === 'member' && (int) $task['assigned_to'] === $user_id);
 $errors = [];
+$comment_body = '';
 
 // Return-form errors and text survive the redirect back from the review handler.
 $review_errors = [];
@@ -122,38 +126,104 @@ try {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$post_csrf_valid) {
         $errors['general'] = 'Your session expired. Please refresh and try again.';
-    } elseif (sanitize($_POST['action'] ?? '') !== 'start' || !$can_start) {
-        $errors['general'] = 'You cannot start this task.';
     } else {
-        try {
-            // Only a todo task can be started; rowCount blocks repeat requests.
-            $sql = "UPDATE tasks SET status = 'in_progress' WHERE id = ? AND status = 'todo'";
-            $params = [(int) $id];
+        $action = sanitize($_POST['action'] ?? '');
 
-            if (!$is_admin) {
-                $sql .= ' AND assigned_to = ?';
-                $params[] = $user_id;
+        if ($action === 'start' && $can_start) {
+            try {
+                // Only a todo task can be started; rowCount blocks repeat requests.
+                $sql = "UPDATE tasks SET status = 'in_progress' WHERE id = ? AND status = 'todo'";
+                $params = [(int) $id];
+
+                if (!$is_admin) {
+                    $sql .= ' AND assigned_to = ?';
+                    $params[] = $user_id;
+                }
+
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute($params);
+
+                if ($stmt->rowCount() === 0) {
+                    $errors['general'] = 'This task cannot be started.';
+                } else {
+                    header('Location: ' . BASE_URL . '/pages/tasks/view.php?id=' . (int) $id . '&msg=started');
+                    exit;
+                }
+            } catch (PDOException $e) {
+                logError($e->getMessage());
+                $errors['general'] = 'Something went wrong. Please try again.';
             }
+        } elseif ($action === 'add_comment' && $can_comment) {
+            $comment_body = sanitize($_POST['comment_body'] ?? '');
 
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute($params);
-
-            if ($stmt->rowCount() === 0) {
-                $errors['general'] = 'This task cannot be started.';
+            if ($comment_body === '') {
+                $errors['comment_body'] = 'Comment is required.';
+            } elseif (mb_strlen($comment_body) > 1000) {
+                $errors['comment_body'] = 'Comment must be 1000 characters or fewer.';
             } else {
-                header('Location: ' . BASE_URL . '/pages/tasks/view.php?id=' . (int) $id . '&msg=started');
-                exit;
+                try {
+                    $stmt = $pdo->prepare(
+                        'SELECT body,
+                                created_at > DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 5 SECOND) AS too_recent
+                         FROM comments
+                         WHERE user_id = ?
+                         ORDER BY created_at DESC, id DESC
+                         LIMIT 1'
+                    );
+                    $stmt->execute([$user_id]);
+                    $last_comment = $stmt->fetch();
+
+                    if ($last_comment && (int) $last_comment['too_recent'] === 1) {
+                        $errors['comment_body'] = 'Please wait 5 seconds before commenting again.';
+                    } elseif ($last_comment && $last_comment['body'] === $comment_body) {
+                        $errors['comment_body'] = 'Your latest comment is identical.';
+                    } else {
+                        $stmt = $pdo->prepare(
+                            'INSERT INTO comments (task_id, user_id, body) VALUES (?, ?, ?)'
+                        );
+                        $stmt->execute([(int) $task['id'], $user_id, $comment_body]);
+                        header('Location: ' . BASE_URL . '/pages/tasks/view.php?id=' . (int) $id . '&msg=comment_added');
+                        exit;
+                    }
+                } catch (PDOException $e) {
+                    logError($e->getMessage());
+                    $errors['general'] = 'Something went wrong. Please try again.';
+                }
             }
-        } catch (PDOException $e) {
-            logError($e->getMessage());
-            $errors['general'] = 'Something went wrong. Please try again.';
+        } else {
+            $errors['general'] = 'You cannot perform that action.';
         }
     }
+}
+
+$comments = [];
+
+try {
+    $stmt = $pdo->prepare(
+        'SELECT c.id, c.user_id, c.body, c.created_at, u.name AS commenter_name
+         FROM comments c
+         JOIN users u ON u.id = c.user_id
+         WHERE c.task_id = ?
+         ORDER BY c.created_at ASC, c.id ASC'
+    );
+    $stmt->execute([(int) $task['id']]);
+    $comments = $stmt->fetchAll();
+
+    foreach ($comments as $index => $comment) {
+        $comments[$index]['can_delete'] = $access === 'admin'
+            || $access === 'manager'
+            || ($access === 'member' && (int) $comment['user_id'] === $user_id);
+    }
+} catch (PDOException $e) {
+    logError($e->getMessage());
+    $errors['comment_list'] = 'Something went wrong. Please try again.';
 }
 
 $statuses = taskStatuses();
 $priorities = taskPriorities();
 $notices = ['started' => 'Task started.'];
+$notices['comment_added'] = 'Comment added.';
+$notices['comment_deleted'] = 'Comment deleted.';
 $notices['submitted'] = 'Work submitted for review.';
 $notices['approved'] = 'Task approved.';
 $notices['returned'] = 'Task returned to the member.';
@@ -276,6 +346,43 @@ require_once BASE_PATH . '/includes/header.php';
                 </ul>
             </article>
         <?php endforeach; ?>
+    <?php endif; ?>
+</section>
+
+<section>
+    <h2>Comments</h2>
+    <?php if (isset($errors['comment_list'])): ?>
+        <div class="alert-error"><?php echo e($errors['comment_list']); ?></div>
+    <?php elseif (empty($comments)): ?>
+        <p class="empty">No comments yet.</p>
+    <?php else: ?>
+        <?php foreach ($comments as $comment): ?>
+            <article>
+                <h3><?php echo e($comment['commenter_name']); ?></h3>
+                <p><?php echo e(date('M j, Y g:i a', strtotime($comment['created_at']))); ?></p>
+                <p><?php echo nl2br(e($comment['body'])); ?></p>
+                <?php if ($comment['can_delete']): ?>
+                    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/comment_delete.php" onsubmit="return confirm('Delete this comment?');">
+                        <?php echo csrfField(); ?>
+                        <input type="hidden" name="id" value="<?php echo (int) $comment['id']; ?>">
+                        <button type="submit" class="btn btn-danger">Delete</button>
+                    </form>
+                <?php endif; ?>
+            </article>
+        <?php endforeach; ?>
+    <?php endif; ?>
+
+    <?php if ($can_comment): ?>
+        <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">
+            <?php echo csrfField(); ?>
+            <input type="hidden" name="action" value="add_comment">
+            <div class="field<?php echo isset($errors['comment_body']) ? ' has-error' : ''; ?>">
+                <label for="comment_body">Add a comment</label>
+                <textarea id="comment_body" name="comment_body" maxlength="1000"><?php echo e($comment_body); ?></textarea>
+                <?php if (isset($errors['comment_body'])): ?><span class="error"><?php echo e($errors['comment_body']); ?></span><?php endif; ?>
+            </div>
+            <button type="submit" class="btn btn-primary">Post comment</button>
+        </form>
     <?php endif; ?>
 </section>
 
