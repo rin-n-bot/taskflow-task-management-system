@@ -15,15 +15,9 @@ DROP TABLE IF EXISTS submissions;
 DROP TABLE IF EXISTS comments;
 DROP TABLE IF EXISTS tasks;
 DROP TABLE IF EXISTS project_members;
+DROP TABLE IF EXISTS positions;
 DROP TABLE IF EXISTS projects;
 DROP TABLE IF EXISTS users;
-DROP TABLE IF EXISTS positions;
-
-CREATE TABLE positions (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    title VARCHAR(100) NOT NULL UNIQUE,
-    level TINYINT UNSIGNED NOT NULL
-) ENGINE = InnoDB;
 
 CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -48,15 +42,24 @@ CREATE TABLE projects (
         ON DELETE RESTRICT
 ) ENGINE = InnoDB;
 
+CREATE TABLE positions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    project_id INT NOT NULL,
+    title VARCHAR(100) NOT NULL,
+    level TINYINT UNSIGNED NOT NULL,
+    UNIQUE KEY uq_positions_project_title (project_id, title),
+    CONSTRAINT fk_positions_project
+        FOREIGN KEY (project_id) REFERENCES projects (id)
+        ON DELETE CASCADE
+) ENGINE = InnoDB;
+
 CREATE TABLE project_members (
     project_id INT NOT NULL,
     user_id INT NOT NULL,
     project_role ENUM('manager', 'member') NOT NULL DEFAULT 'member',
     position_id INT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    manager_slot INT AS (IF(project_role = 'manager', project_id, NULL)) VIRTUAL,
     PRIMARY KEY (project_id, user_id),
-    UNIQUE KEY uq_project_manager (manager_slot),
     CONSTRAINT fk_project_members_project
         FOREIGN KEY (project_id) REFERENCES projects (id)
         ON DELETE CASCADE,
@@ -65,7 +68,7 @@ CREATE TABLE project_members (
         ON DELETE RESTRICT,
     CONSTRAINT fk_project_members_position
         FOREIGN KEY (position_id) REFERENCES positions (id)
-        ON DELETE RESTRICT
+        ON DELETE SET NULL
 ) ENGINE = InnoDB;
 
 CREATE TABLE tasks (
@@ -132,13 +135,8 @@ CREATE TABLE submission_files (
         ON DELETE CASCADE
 ) ENGINE = InnoDB;
 
--- Seed the positions reference rows and the single admin account.
-INSERT INTO positions (id, title, level) VALUES
-(1, 'CEO', 1),
-(2, 'Team Leader', 2),
-(3, 'Developer', 3),
-(4, 'UI/UX', 3);
-
+-- Seed the single admin account only. No demo users, projects, or positions.
+-- The plain password for this hash is: admin123
 INSERT INTO users (id, name, email, password_hash, role, avatar) VALUES
 (1, 'Alex Cruz', 'admin@taskflow.test',
- '$2y$10$.LG9hTYRVK4ZHy1n5xXaMetl6JVXv14ZWPmqrqtIEFVQqg93Kcadq', 'admin', NULL);
+ '$2y$10$kJZ1oIyPYUxnGkBWeCqgcO/8MeRMQD5gZNfCqhL6489JzyST1kQCS', 'admin', NULL);

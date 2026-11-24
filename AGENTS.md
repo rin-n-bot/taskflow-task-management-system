@@ -117,8 +117,9 @@ and submit files. Eight related tables.
   input (rejects `2026-02-30`).
 - Enums: check against explicit allowed array.
 - Assignee: must be a member of the task's project.
-- Position: must exist in `positions`, and the member must belong to that
-  project.
+- Position assignment: the chosen `position_id` must belong to the same
+  project as the member's `project_members` row. Cross-project position ids
+  are rejected. The target user must already be a member of that project.
 - Project team: exactly one manager (role `manager`); members have role
   `member`; no duplicates.
 - On error: show messages near the field + keep entered values (sticky).

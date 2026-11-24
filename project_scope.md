@@ -12,7 +12,7 @@ App spec for `AGENTS.md`. Rules live there. Professor's rubric lives in `final_p
 
 ## 1. Roles & Permissions
 
-Role = what you may do in the system. Position (Developer, UI/UX, etc.) is a label the project manager gives each member inside their project to split the work; it never changes permissions. The admin manages the list of position titles.
+Role = what you may do in the system. Position (Developer, UI/UX, etc.) is a label the project manager gives each member inside their project to split the work; it never changes permissions. Positions are project-scoped and managed entirely by that project's manager; the admin only views them.
 
 | Action | Admin | Manager | Member |
 |---|---|---|---|
@@ -31,8 +31,7 @@ Role = what you may do in the system. Position (Developer, UI/UX, etc.) is a lab
 | Add comments | Any task | Tasks of own projects | Only on own tasks |
 | Delete comments | Any | Any in own projects | Own only |
 | Manage users (role, delete) | Yes | No | No |
-| Manage the position titles list | Yes | No | No |
-| Set a member's position in a project | Yes | Only in projects they manage | No |
+| Create / rename / delete position titles, and assign them to members | No | Only in projects they manage | No |
 
 New registrations always get role `member`. The admin account is seeded in SQL. Only the admin can add or remove project members or managers.
 
@@ -40,15 +39,15 @@ New registrations always get role `member`. The admin account is seeded in SQL. 
 
 ## 2. Database
 
-Database: `taskflow`. `database/taskflow.sql` creates the tables and seeds only the admin account plus the `positions` reference rows (CEO 1, Team Leader 2, Developer 3, UI/UX 3). Do not include pre-made user, project, task, comment, or submission records. Create demo records through the website, then include those manually entered records in the final database export for the professor.
+Database: `taskflow`. `database/taskflow.sql` creates the tables and seeds only the admin account. Do not include pre-made user, project, task, comment, submission, or position records. Create demo records through the website, then include those manually entered records in the final database export for the professor.
 
 **users**: id (PK), name VARCHAR(100), email VARCHAR(150) UNIQUE, password_hash VARCHAR(255), role ENUM('admin','manager','member') default 'member', avatar VARCHAR(255) NULL, failed_logins TINYINT UNSIGNED default 0, locked_until DATETIME NULL, created_at TIMESTAMP.
 
-**positions**: id (PK), title VARCHAR(100) UNIQUE, level TINYINT UNSIGNED (1 = highest rank). Title list managed by the admin. Label only.
+**positions**: id (PK), project_id INT FK→projects.id ON DELETE CASCADE, title VARCHAR(100), level TINYINT UNSIGNED (1 = highest rank). UNIQUE (project_id, title). Created and managed by the project's manager; label only.
 
 **projects**: id (PK), created_by INT FK→users.id ON DELETE RESTRICT, title VARCHAR(150), description TEXT, created_at TIMESTAMP.
 
-**project_members**: project_id INT FK→projects.id ON DELETE CASCADE, user_id INT FK→users.id ON DELETE RESTRICT, project_role ENUM('manager','member') default 'member', position_id INT NULL FK→positions.id ON DELETE RESTRICT, created_at TIMESTAMP. PRIMARY KEY (project_id, user_id). One manager per project is enforced by the database: a generated column `manager_slot` = `IF(project_role = 'manager', project_id, NULL)` with a UNIQUE index (NULLs are allowed many times). Test the generated column on the XAMPP MariaDB 10.4 import; if it is not accepted, drop it and rely on the app check alone.
+**project_members**: project_id INT FK→projects.id ON DELETE CASCADE, user_id INT FK→users.id ON DELETE RESTRICT, project_role ENUM('manager','member') default 'member', position_id INT NULL FK→positions.id ON DELETE SET NULL, created_at TIMESTAMP. PRIMARY KEY (project_id, user_id). One manager per project is enforced by the app.
 
 **tasks**: id (PK), project_id INT FK→projects.id ON DELETE CASCADE, assigned_to INT FK→users.id ON DELETE RESTRICT, title VARCHAR(150), description TEXT, priority ENUM('low','medium','high') default 'medium', status ENUM('todo','in_progress','in_review','done') default 'todo', due_date DATE, reviewed_by INT NULL FK→users.id ON DELETE SET NULL, reviewed_at DATETIME NULL, created_at TIMESTAMP.
 
@@ -59,6 +58,7 @@ Database: `taskflow`. `database/taskflow.sql` creates the tables and seeds only 
 **submission_files**: id (PK), submission_id INT FK→submissions.id ON DELETE CASCADE, stored_name VARCHAR(64) UNIQUE (random server-made name), original_name VARCHAR(255) (display only), mime_type VARCHAR(100), file_size INT UNSIGNED, created_at TIMESTAMP.
 
 Relationships (all one-to-many except the junction):
+- projects → positions
 - positions → project_members
 - users → projects (`created_by`)
 - projects ↔ users through project_members (many-to-many)
@@ -99,7 +99,7 @@ taskflow/
 │   ├── login.php, register.php, logout.php, dashboard.php, profile.php
 │   ├── projects/{index,create,edit,delete,team}.php
 │   ├── tasks/{index,create,edit,delete,view,submit,review,download,comment_delete}.php
-│   └── admin/{users.php, positions.php}
+│   └── admin/users.php
 ├── assets/css/style.css
 ├── assets/js/action-dialog.js
 ├── uploads/  (+ .htaccess)      (avatars)
@@ -116,6 +116,7 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 ## 4. Features
 
 ### 4.0 General rules (all pages)
+
 - All forms: validate on the server, show errors above the form, keep submitted values after an error.
 - All DB operations in `try/catch`: log technical errors to `logs/error.log`, show only friendly messages.
 - Every POST form carries a CSRF token, checked first in the handler. Data never changes on GET.
@@ -125,11 +126,12 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - Invalid or missing ID (e.g. in `edit.php`, `view.php`) → friendly message + redirect.
 - Multi-step writes (create project with team, multi-assign, submit with files, delete with files) run in one transaction.
 - Login and registration pages use a split two-panel layout without the shared sidebar. Keep a link to the other account action beside the form.
-- Other pages use the shared left sidebar for navigation. On small screens, the sidebar moves above the main content. Sidebar links depend on role (Projects for admin and manager, Users and Positions for admin only).
+- Other pages use the shared left sidebar for navigation. On small screens, the sidebar moves above the main content. Sidebar links depend on role (Projects for admin and manager, Users for admin only).
 - Task, project, and admin user list actions open in a modal from a three-dot button. Give the modal clear spacing, a close button, Escape-key support, and backdrop dismissal. Keep existing role and self-account restrictions.
 - Pages do not display a footer. The shared layout closes through `includes/layout_end.php`.
 
 ### 4.1 Auth
+
 - Register: name, email, password, confirm. Unique email check, `password_hash()`. Role is always `member`.
 - Login: `password_verify()`. On success: `session_regenerate_id(true)`, store `user_id`, `name`, `role`, reset `failed_logins`.
 - Wrong email or password always shows the same message ("Invalid email or password"). After 5 failed attempts the account is locked for 5 minutes (`failed_logins`, `locked_until`) with a friendly message.
@@ -137,6 +139,7 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - Logout: clear session + cookie, destroy, redirect to login.
 
 ### 4.2 Dashboard
+
 - Admin: task counts by status, overdue count, tasks awaiting review, total projects, total members.
 - Manager: same counts, limited to projects they manage.
 - Member: own task counts by status, own overdue count.
@@ -144,19 +147,22 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - The app uses the light theme only; there is no theme toggle.
 
 ### 4.3 Projects and project team
+
 - Admin: full CRUD, list with search-by-title (GET). Manager: list of projects they manage, linking to the project's tasks and team page. Members do not see the page.
 - Create/edit: title required (max 150), description max 1000, exactly one manager (user with role `manager`), and members (checkboxes, users with role `member`). Saved in one transaction.
 - A user may appear once per project. Adding a second manager is rejected.
-- Team page (`team.php`): shows each member with their position. The project's manager (or the admin) sets each member's position from the positions list. The manager cannot add or remove members.
-- Removing a member who still has tasks in the project is blocked ("Reassign or delete their tasks first.").
+- Team page (`team.php`): shows each member with their position. The project's manager creates, renames, and deletes position titles for their own project and assigns each member's position. The admin views the team and positions read-only. The manager cannot add or remove members.
+- Removing a member who still has tasks in the project is blocked ("Reassign or delete their tasks first."). Positions do not block member removal.
+- Deleting a position that members currently hold succeeds; those members simply lose the label (`position_id` becomes NULL).
 - Delete with confirm (warn: tasks, comments, submissions, and uploaded files are also deleted). Uploaded files are removed from disk after the database delete succeeds.
 
 ### 4.4 Tasks
+
 - Admin: all projects. Manager: only projects they manage. Both: list with filters by status/priority/assignee/project/keyword (GET), create, edit, delete with confirm.
 - Member: list own only, same filters except assignee.
 - Fields: project, assigned member, title (max 150), description (max 1000), priority, status, due_date.
 - Assignee must be a member of the task's project (`project_role = 'member'`), checked on the server, not only in the dropdown.
-- The member checkboxes show each member's position, and can be filtered by position (GET).
+- The member checkboxes show each member's position, and can be filtered by position (GET). Positions shown belong to the task's project.
 - Create: the manager or admin ticks one or more project members; one independent task is created per ticked member (one status each). At least one must be ticked; if any ticked user is not a project member, nothing is created.
 - Edit: single assignee, still limited to project members. Managers cannot change `status` in the edit form (use review actions); admin can set any valid status.
 - Past due dates allowed (needed for overdue).
@@ -180,27 +186,32 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - If a file cannot be saved, the whole submit is rolled back and any already-saved files are removed.
 
 ### 4.6 Comments (on `view.php`)
+
 - Text only, trimmed, 1 to 1000 characters. List with JOIN users for commenter name.
 - Add (POST): admin, the project's manager, or the assigned member.
 - Delete: admin any; manager any in own projects; member own only.
 - Spam control: at most one comment per 5 seconds per user, and an identical consecutive comment is rejected.
 
 ### 4.7 User Management (admin)
+
 - List users with role. Change role, delete.
 - Admin cannot delete or demote own account.
 - Changing a user's role is blocked while they belong to any project ("Remove them from their projects first.").
 - Catch SQLSTATE 23000 on delete → "Reassign or delete this user's tasks, projects, and project memberships first."
-- Positions page (admin): add, rename, delete. Title unique (max 100), level 1 to 9. A position used by any project member cannot be deleted ("Reassign these members first."). Seeded rows are only starter data.
+- Position titles are project-scoped and managed by each project's manager on `team.php`; the admin does not create, edit, assign, or delete them.
 
 ### 4.8 Profile
+
 - Edit name.
 - Upload avatar: JPG/PNG only, ≤ 2 MB, unique filename in `uploads/`, save filename in `users.avatar`. Clear message for wrong type / too large / upload error.
 
 ### 4.9 Optional (only after core is tested)
+
 - Board view: To Do / In Progress / In Review / Done columns, "Move to..." dropdown via POST form that follows the same transition rules. No drag-and-drop.
 - Overdue highlight: red when `due_date < today` and `status != done`.
 
 ### 4.10 Out of scope
+
 Drag-and-drop, AJAX, real-time, email notifications, REST APIs, frameworks, JS libraries, multi-tenancy, file attachments in comments (files go only through submissions), shared or group tasks, flag feature, managers adding or removing project members, password reset, password change page.
 
 ---
@@ -213,14 +224,14 @@ Aligned to the professor's weekly milestones (`final_project_guide.md` §5). Aut
 |---|---|---|---|
 | 1 | Proposal | Title, problem, users/roles, features, table list | 2 |
 | 2 | Scaffold | Folders, `config/database.php` (PDO), `includes/functions.php` and `includes/auth.php` (function names per `AGENTS.md`), shared header/layout includes, `style.css`, `index.php`, placeholders, `.htaccess` files, empty log | 3 |
-| 3 | Database | `taskflow.sql` with the 8-table schema, admin seed, positions seed (real `password_hash`); create demo records through the website | 6–9 |
+| 3 | Database | `taskflow.sql` with the 8-table schema and admin seed (real `password_hash`); create demo records through the website | 6–9 |
 | 4 | Auth | register, login (lockout), logout, remember-username cookie, CSRF helpers, session settings | 10 (guide: 15) |
-| 5 | Projects + team | full CRUD + search + confirm delete, manager and members (transaction), access function | 10–11 |
+| 5 | Projects + team | full CRUD + search + confirm delete, manager and members (transaction), project-scoped positions on `team.php`, access function | 10–11 |
 | 6 | Tasks list + view | JOIN, role-scoped filters, ownership and project access checks, Start action | 11 |
 | 7 | Tasks CRUD | create (multi-assign), edit, delete + validation | 11–12 |
 | 8 | Submit + review | submissions, file upload, secure download, approve / return | 12–13 |
 | 9 | Comments | add + delete with role rules, spam control | 12 |
-| 10 | Users | list, change role, delete + SQLSTATE 23000 catch, positions page | 15–16 |
+| 10 | Users | list, change role, delete + SQLSTATE 23000 catch | 15–16 |
 | 11 | Profile | name + avatar upload | 17 |
 | 12 | Dashboard | role-aware counts, awaiting review, overdue summary | 14 |
 | 13 | Audit + docs | walk every file against `AGENTS.md`; README + 38-row test log; export manually entered demo records; manuscript | 13, 17 |
@@ -230,7 +241,7 @@ Functions are added when first needed: `sanitize`, `e`, `logError` at scaffold; 
 
 Phases already built before the Manager/Positions/Submission update are reopened one at a time: redo Phase 3 first (new 8-table schema, then re-import), then update each finished phase to match this scope before starting the next unbuilt one. Do not skip ahead.
 
-Position update: reopen Phase 5 to add `position_id` to `project_members` and the position field on `team.php`, and remove the position field from the user-actions modal (Phase 10).
+Position update: reopen Phase 3 to make `positions` project-scoped (`project_id` FK ON DELETE CASCADE, `UNIQUE (project_id, title)`, no seeded rows, `project_members.position_id` FK changed to `ON DELETE SET NULL`); reopen Phase 5 to add the position create/rename/delete + assign UI on `team.php` (admin view is read-only); remove `pages/admin/positions.php` (Phase 10) and the user-actions position field.
 
 ---
 
@@ -300,6 +311,6 @@ Record in a table: `Test Case | Input | Expected | Actual | Pass/Fail`.
 33. Second manager added to the same project → rejected.
 34. Change the role of a user who belongs to a project → blocked.
 35. Manager sets a position in another manager's project → not found.
-36. Set a position for a non-member, or one not in the list → rejected.
-37. Delete a position still used by a project member → blocked with a friendly message.
-38. Add a position with a duplicate title → rejected.
+36. Set a position that belongs to a different project, or for a user who is not a project member → rejected.
+37. Delete a position still held by a project member → succeeds; those members lose the label (`position_id` set to NULL).
+38. Add a position with a duplicate title within the same project → rejected; same title in a different project is allowed.
