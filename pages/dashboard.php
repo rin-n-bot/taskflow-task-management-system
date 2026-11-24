@@ -6,7 +6,9 @@ require_once BASE_PATH . '/includes/auth.php';
 requireLogin();
 
 $user_id = (int) $_SESSION['user_id'];
-$is_admin = (($_SESSION['role'] ?? '') === 'admin');
+$role = $_SESSION['role'] ?? '';
+$is_admin = $role === 'admin';
+$is_manager = $role === 'manager';
 $user_name = $_SESSION['name'] ?? 'there';
 $dashboard_error = '';
 
@@ -18,6 +20,7 @@ $task_counts = [
 ];
 $project_count = 0;
 $member_count = 0;
+$my_teams = [];
 
 try {
     $task_sql = 'SELECT
@@ -50,6 +53,21 @@ try {
 
         $member_stmt = $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'member'");
         $member_count = (int) $member_stmt->fetchColumn();
+    } elseif (!$is_manager) {
+        // "My teams" is how a member reaches the team page, since the projects list is closed to them.
+        $stmt = $pdo->prepare(
+            "SELECT p.id, p.title, manager.name AS manager_name, pos.title AS position_title
+             FROM project_members pm
+             JOIN projects p ON p.id = pm.project_id
+             LEFT JOIN project_members mpm
+                ON mpm.project_id = p.id AND mpm.project_role = 'manager'
+             LEFT JOIN users manager ON manager.id = mpm.user_id
+             LEFT JOIN positions pos ON pos.id = pm.position_id AND pos.project_id = pm.project_id
+             WHERE pm.user_id = ? AND pm.project_role = 'member'
+             ORDER BY p.title"
+        );
+        $stmt->execute([$user_id]);
+        $my_teams = $stmt->fetchAll();
     }
 } catch (PDOException $e) {
     logError($e->getMessage());
@@ -87,6 +105,38 @@ require_once BASE_PATH . '/includes/header.php';
             </section>
         </div>
     </section>
+
+    <?php if (!$is_admin && !$is_manager): ?>
+        <section aria-labelledby="my-teams-heading">
+            <h2 id="my-teams-heading">My teams</h2>
+            <?php if (empty($my_teams)): ?>
+                <p class="empty">You are not in a project yet. An admin adds members to a project.</p>
+            <?php else: ?>
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Project</th>
+                            <th>Manager</th>
+                            <th>My position</th>
+                            <th>Team</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($my_teams as $my_team): ?>
+                            <tr>
+                                <td><?php echo e($my_team['title']); ?></td>
+                                <td><?php echo e($my_team['manager_name'] ?? ''); ?></td>
+                                <td><?php echo $my_team['position_title'] === null ? '&mdash;' : e($my_team['position_title']); ?></td>
+                                <td>
+                                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $my_team['id']; ?>">View team</a>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
 
     <?php if ($is_admin): ?>
         <section aria-labelledby="team-summary-heading">

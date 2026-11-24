@@ -143,13 +143,13 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 
 - Admin: task counts by status, overdue count, tasks awaiting review, total projects, total members.
 - Manager: same counts, limited to projects they manage.
-- Member: own task counts by status, own overdue count.
+- Member: own task counts by status, own overdue count, and a **My teams** list of the projects they belong to (project, manager, their own position, and a link to the read-only team page). The projects list is closed to members, so this list is how they reach a team page without opening a task.
 - Overdue = `due_date < CURDATE() AND status != 'done'`.
 - The app uses the light theme only; there is no theme toggle.
 
 ### 4.3 Projects and project team
 
-- Admin: full CRUD, list with search-by-title (GET). Manager: list of projects they manage. Members do not see the projects list, but they can open the Team page for projects they are assigned to.
+- Admin: full CRUD, list with search-by-title (GET). Manager: list of projects they manage. Members do not see the projects list, but they can open the Team page for projects they are assigned to. They reach it from the dashboard's **My teams** list, from a task on their task list, or from a task's detail page.
 - Create/edit: title required (max 150), description max 1000, exactly one manager (user with role `manager`), and members (checkboxes, users with role `member`). Saved in one transaction.
 - A user may appear once per project. Adding a second manager is rejected.
 - Team page (`team.php`): shows each member with their position. The project's manager creates, renames, and deletes position titles for their own project and assigns each member's position. The admin views the team and positions read-only. Members assigned to the project can also view this page in read-only mode to see who their manager and teammates are. The manager cannot add or remove members.
@@ -273,7 +273,7 @@ Position update: reopen Phase 3 to make `positions` project-scoped; reopen Phase
 
 ---
 
-## 7. Test Cases (39)
+## 7. Test Cases (40)
 
 Record in a table: `Test Case | Input | Expected | Actual | Pass/Fail`.
 
@@ -316,3 +316,4 @@ Record in a table: `Test Case | Input | Expected | Actual | Pass/Fail`.
 37. Delete a position still held by a project member → succeeds; those members lose the label (`position_id` set to NULL).
 38. Add a position with a duplicate title within the same project → rejected; same title in a different project is allowed.
 39. Member opens the team page of a project they are assigned to → sees members and positions read-only. Member POSTs a position change → blocked.
+40. Member dashboard shows **My teams** with the project, its manager, and the member's own position; the list's link opens that project's read-only team page.
