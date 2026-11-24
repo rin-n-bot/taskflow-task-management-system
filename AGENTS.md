@@ -130,6 +130,8 @@ and submit files. Eight related tables.
   (`#00E05C`) on deep navy (`#142034`), white surfaces, dense rows, a left
   sidebar, a breadcrumb top bar, and pastel status tints. Not a generic
   dashboard template.
+- Typeface: **Geist only**, self-hosted at `assets/fonts/geist-latin.woff2`
+  (one variable file, weights 100–900). No font CDN and no second family.
 - Use only classes in `assets/css/style.css`: `container`, `row`, `stack`,
   `layout`, `sidebar`, `content`, `brand`, `brand-mark`, `nav`, `nav-label`,
   `nav-item`, `nav-icon`, `nav-badge`, `sidebar-cta`, `sidebar-user`, `avatar`,
