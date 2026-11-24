@@ -277,6 +277,7 @@ require_once BASE_PATH . '/includes/header.php';
                                 </header>
                                 <p><?php echo e($task['title']); ?></p>
                                 <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">View</a>
+                                <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $task['project_id']; ?>">Team</a>
                                 <?php if ($is_admin || $is_manager): ?>
                                     <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>">Edit</a>
                                     <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/delete.php" onsubmit="return confirm('Delete this task and its related submissions and comments?');">

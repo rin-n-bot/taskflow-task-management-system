@@ -274,7 +274,11 @@ require_once BASE_PATH . '/includes/header.php';
     <tbody>
         <tr>
             <th>Project</th>
-            <td><?php echo e($task['project_title']); ?></td>
+            <td>
+                <?php echo e($task['project_title']); ?>
+                &middot;
+                <a href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $task['project_id']; ?>">View team</a>
+            </td>
         </tr>
         <tr>
             <th>Assignee</th>
