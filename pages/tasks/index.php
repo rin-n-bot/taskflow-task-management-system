@@ -44,10 +44,117 @@ if (!isset($priorities[$priority])) {
     $priority = '';
 }
 
+// The review queue is the same list with the review filter on; it changes the page's job, not its URL.
+$is_review_queue = $status === 'in_review' && ($is_admin || $is_manager);
+
 $tasks = [];
 $projects = [];
 $members = [];
+$project_info = null;
+$project_members = [];
 $db_error = '';
+
+$errors = [];
+$quick_title = '';
+$quick_assignee = 0;
+$quick_due = '';
+
+// Quick add keeps creation inside the project the user is already looking at.
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!verifyCsrf()) {
+        $errors['general'] = 'Your session expired. Please refresh and try again.';
+    } elseif (!$is_admin && !$is_manager) {
+        // A rejected action still explains itself instead of bouncing to a "not found".
+        header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=forbidden');
+        exit;
+    } elseif (sanitize($_POST['action'] ?? '') !== 'quick_add') {
+        header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=forbidden');
+        exit;
+    } else {
+        $quick_title = sanitize($_POST['title'] ?? '');
+        $quick_due = sanitize($_POST['due_date'] ?? '');
+        $posted_assignee = filter_var(
+            $_POST['assigned_to'] ?? null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        $quick_assignee = $posted_assignee === false ? 0 : (int) $posted_assignee;
+
+        $quick_project_filter = filter_var(
+            $_POST['project_id'] ?? null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        $quick_project = $quick_project_filter === false ? 0 : (int) $quick_project_filter;
+
+        // A task always belongs to a project the user may manage.
+        if ($quick_project <= 0) {
+            $errors['general'] = 'Choose a project first.';
+        } else {
+            requireProjectAccess(
+                $quick_project,
+                ['admin', 'manager'],
+                '/pages/tasks/index.php?msg=notfound'
+            );
+        }
+
+        $quick_data = [
+            'project_id' => $quick_project > 0 ? $quick_project : null,
+            'title' => $quick_title,
+            'description' => '',
+            'priority' => 'medium',
+            'status' => 'todo',
+            'due_date' => $quick_due,
+        ];
+
+        $assignee_check = validateTaskAssignees($pdo, $quick_project, [$quick_assignee]);
+        $errors = array_merge($errors, validateTask($quick_data), $assignee_check['errors']);
+
+        if (empty($errors)) {
+            try {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO tasks (project_id, assigned_to, title, description, priority, status, due_date)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)'
+                );
+                $stmt->execute([
+                    $quick_project,
+                    $quick_assignee,
+                    $quick_title,
+                    '',
+                    'medium',
+                    'todo',
+                    $quick_due,
+                ]);
+
+                $query = ['msg' => 'quick_added'];
+
+                if ($status !== '') {
+                    $query['status'] = $status;
+                }
+
+                if ($priority !== '') {
+                    $query['priority'] = $priority;
+                }
+
+                $query['project_id'] = (string) $quick_project;
+
+                if ($assignee_id > 0) {
+                    $query['assignee_id'] = (string) $assignee_id;
+                }
+
+                if ($keyword !== '') {
+                    $query['keyword'] = $keyword;
+                }
+
+                header('Location: ' . BASE_URL . '/pages/tasks/index.php?' . http_build_query($query));
+                exit;
+            } catch (PDOException $e) {
+                logError($e->getMessage());
+                $errors['general'] = 'Something went wrong. Please try again.';
+            }
+        }
+    }
+}
 
 try {
     $sql = 'SELECT t.id, t.title, t.description, t.priority, t.status, t.due_date,
@@ -132,6 +239,39 @@ try {
             $members = $stmt->fetchAll();
         }
     }
+
+    // A project filter gives the page its context: title, manager, and the members a task can go to.
+    if ($project_id > 0) {
+        requireProjectAccess($project_id, ['admin', 'manager', 'member'], '/pages/tasks/index.php?msg=notfound');
+
+        $stmt = $pdo->prepare(
+            'SELECT p.id, p.title,
+                    (SELECT u.name
+                     FROM project_members m
+                     JOIN users u ON u.id = m.user_id
+                     WHERE m.project_id = p.id AND m.project_role = \'manager\') AS manager_name,
+                    (SELECT COUNT(*) FROM project_members m WHERE m.project_id = p.id) AS member_count
+             FROM projects p
+             WHERE p.id = ?'
+        );
+        $stmt->execute([$project_id]);
+        $project_info = $stmt->fetch();
+
+        if (!$project_info) {
+            header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=notfound');
+            exit;
+        }
+
+        $stmt = $pdo->prepare(
+            "SELECT u.id, u.name
+             FROM project_members pm
+             JOIN users u ON u.id = pm.user_id
+             WHERE pm.project_id = ? AND pm.project_role = 'member'
+             ORDER BY u.name"
+        );
+        $stmt->execute([$project_id]);
+        $project_members = $stmt->fetchAll();
+    }
 } catch (PDOException $e) {
     logError($e->getMessage());
     $db_error = 'Something went wrong. Please try again.';
@@ -144,11 +284,16 @@ $problems = [
     'updated' => 'Task updated.',
     'deleted' => 'Task deleted.',
     'csrf' => 'Your session expired. Please try again.',
+    'forbidden' => "You don't have access to that action.",
+    'review_conflict' => 'This task is no longer waiting for review.',
+    'quick_added' => 'Task added to this project.',
+    'approved' => 'Task approved.',
+    'returned' => 'Task returned to the member.',
 ];
 
 $code = sanitize($_GET['msg'] ?? '');
 $problem = $problems[$code] ?? '';
-$success_messages = ['created', 'updated', 'deleted'];
+$success_messages = ['created', 'updated', 'deleted', 'quick_added', 'approved', 'returned'];
 
 $has_filters = $status !== '' || $priority !== ''
     || $project_id > 0 || $assignee_id > 0 || $keyword !== '';
@@ -156,13 +301,37 @@ $has_filters = $status !== '' || $priority !== ''
 $task_total = count($tasks);
 $task_total_label = $task_total === 1 ? '1 task in view' : $task_total . ' tasks in view';
 
-$page_title = 'Tasks';
+if ($is_review_queue) {
+    $task_total_label = $task_total === 1 ? '1 task waiting for review' : $task_total . ' tasks waiting for review';
+}
+
+$can_quick_add = $project_id > 0 && ($is_admin || $is_manager) && !$is_review_queue;
+
+// The breadcrumb carries where the user is, so the page title never has to.
+$breadcrumb = [];
+
+if ($project_info !== null) {
+    if ($is_admin || $is_manager) {
+        $breadcrumb[] = ['label' => 'Projects', 'url' => '/pages/projects/index.php'];
+    }
+
+    $breadcrumb[] = ['label' => $project_info['title'], 'url' => null];
+}
+
+$breadcrumb[] = ['label' => $is_review_queue ? 'Review queue' : 'Tasks', 'url' => null];
+
+// The queue is reached from the task list, so keep that step in the trail.
+if ($is_review_queue && $project_info === null) {
+    array_splice($breadcrumb, 0, 0, [['label' => 'Tasks', 'url' => '/pages/tasks/index.php']]);
+}
+
+$page_title = $is_review_queue ? 'Review queue' : 'Tasks';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
 <div class="page-head">
     <div>
-        <h1>Tasks</h1>
+        <h1><?php echo e($page_title); ?></h1>
         <p><?php echo e($task_total_label); ?></p>
     </div>
 </div>
@@ -171,8 +340,77 @@ require_once BASE_PATH . '/includes/header.php';
     <div class="<?php echo in_array($code, $success_messages, true) ? 'alert-success' : 'alert-error'; ?>"><?php echo e($problem); ?></div>
 <?php endif; ?>
 
+<?php if (isset($errors['general'])): ?>
+    <div class="alert-error"><?php echo e($errors['general']); ?></div>
+<?php endif; ?>
+
 <?php if ($db_error !== ''): ?>
     <div class="alert-error"><?php echo e($db_error); ?></div>
+<?php endif; ?>
+
+<?php if ($project_info !== null): ?>
+    <section class="panel">
+        <div class="panel-body">
+            <div class="row">
+                <span class="avatar avatar-lg" aria-hidden="true"><?php echo e(initials($project_info['title'])); ?></span>
+                <div>
+                    <h2><?php echo e($project_info['title']); ?></h2>
+                    <p class="muted-text">
+                        Manager <?php echo e($project_info['manager_name'] ?? '—'); ?>
+                        &middot;
+                        <?php echo e($project_info['member_count']); ?> on the team
+                    </p>
+                </div>
+                <div class="page-actions">
+                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $project_info['id']; ?>">Team</a>
+                    <?php if ($project_id > 0 && $status !== ''): ?>
+                        <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo (int) $project_id; ?>">All tasks</a>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+    </section>
+<?php endif; ?>
+
+<?php if ($can_quick_add): ?>
+    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo (int) $project_id; ?>" class="toolbar">
+        <?php echo csrfField(); ?>
+        <input type="hidden" name="action" value="quick_add">
+        <input type="hidden" name="project_id" value="<?php echo (int) $project_id; ?>">
+
+        <div class="field<?php echo isset($errors['title']) ? ' has-error' : ''; ?>">
+            <label for="quick_title">New task</label>
+            <input type="text" id="quick_title" name="title" maxlength="150" value="<?php echo e($quick_title); ?>" placeholder="What needs doing?">
+            <?php if (isset($errors['title'])): ?>
+                <span class="error"><?php echo e($errors['title']); ?></span>
+            <?php endif; ?>
+        </div>
+
+        <div class="field<?php echo isset($errors['assigned_to']) ? ' has-error' : ''; ?>">
+            <label for="quick_assignee">Assignee</label>
+            <select id="quick_assignee" name="assigned_to">
+                <option value="0">Choose a member</option>
+                <?php foreach ($project_members as $project_member): ?>
+                    <option value="<?php echo (int) $project_member['id']; ?>" <?php echo $quick_assignee === (int) $project_member['id'] ? 'selected' : ''; ?>>
+                        <?php echo e($project_member['name']); ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+            <?php if (isset($errors['assigned_to'])): ?>
+                <span class="error"><?php echo e($errors['assigned_to']); ?></span>
+            <?php endif; ?>
+        </div>
+
+        <div class="field<?php echo isset($errors['due_date']) ? ' has-error' : ''; ?>">
+            <label for="quick_due">Due date</label>
+            <input type="date" id="quick_due" name="due_date" value="<?php echo e($quick_due); ?>">
+            <?php if (isset($errors['due_date'])): ?>
+                <span class="error"><?php echo e($errors['due_date']); ?></span>
+            <?php endif; ?>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Add task</button>
+    </form>
 <?php endif; ?>
 
 <form method="get" action="<?php echo BASE_URL; ?>/pages/tasks/index.php" class="toolbar">
@@ -238,7 +476,7 @@ require_once BASE_PATH . '/includes/header.php';
 </form>
 
 <?php if ($db_error === '' && empty($tasks)): ?>
-    <p class="empty">No tasks found.</p>
+    <p class="empty"><?php echo $is_review_queue ? 'Nothing is waiting for review.' : 'No tasks found.'; ?></p>
 <?php elseif (!empty($tasks)): ?>
     <table class="table">
         <thead>
@@ -257,7 +495,12 @@ require_once BASE_PATH . '/includes/header.php';
                 <tr>
                     <td><?php echo e($task['title']); ?></td>
                     <td><?php echo e($task['project_title']); ?></td>
-                    <td><?php echo e($task['assignee_name']); ?></td>
+                    <td>
+                        <span class="row">
+                            <span class="avatar" aria-hidden="true"><?php echo e(initials($task['assignee_name'])); ?></span>
+                            <span><?php echo e($task['assignee_name']); ?></span>
+                        </span>
+                    </td>
                     <td>
                         <span class="badge-<?php echo e($task['priority']); ?>">
                             <?php echo e($priorities[$task['priority']]); ?>
@@ -270,6 +513,16 @@ require_once BASE_PATH . '/includes/header.php';
                     </td>
                     <td><?php echo e(date('M j, Y', strtotime($task['due_date']))); ?></td>
                     <td>
+                        <?php if ($is_review_queue): ?>
+                            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php">
+                                <?php echo csrfField(); ?>
+                                <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
+                                <input type="hidden" name="action" value="approve">
+                                <input type="hidden" name="return" value="queue">
+                                <button type="submit" class="btn btn-primary">Approve</button>
+                            </form>
+                            <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">Open</a>
+                        <?php endif; ?>
                         <button type="button" class="btn" aria-label="Open actions for <?php echo e($task['title']); ?>" aria-haspopup="dialog" aria-controls="task-actions-<?php echo (int) $task['id']; ?>" data-action-dialog="task-actions-<?php echo (int) $task['id']; ?>">&#8942;</button>
                         <dialog id="task-actions-<?php echo (int) $task['id']; ?>" aria-labelledby="task-actions-title-<?php echo (int) $task['id']; ?>">
                             <div>

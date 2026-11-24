@@ -132,7 +132,7 @@ and submit files. Eight related tables.
   dashboard template.
 - Use only classes in `assets/css/style.css`: `container`, `row`, `stack`,
   `layout`, `sidebar`, `content`, `brand`, `brand-mark`, `nav`, `nav-label`,
-  `nav-item`, `nav-icon`, `sidebar-cta`, `sidebar-user`, `avatar`,
+  `nav-item`, `nav-icon`, `nav-badge`, `sidebar-cta`, `sidebar-user`, `avatar`,
   `avatar-lg`, `topbar`, `breadcrumb`, `role-chip`, `role-chip-*`,
   `page-head`, `page-actions`, `toolbar`, `tiles`, `tile`, `tile-*`,
   `panel`, `panel-head`, `panel-body`, `review-line`, `stat-row`, `stat`,

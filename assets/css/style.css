@@ -231,6 +231,18 @@ img {
     color: var(--ok-ink);
 }
 
+.nav-badge {
+    margin-left: auto;
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--brand);
+    color: var(--brand-ink);
+    font-size: 11px;
+    font-weight: 800;
+    text-align: center;
+}
+
 .sidebar-user {
     display: flex;
     align-items: center;
@@ -560,21 +572,29 @@ main > form:not(.row):not(.toolbar) {
 
 .table td:last-child {
     vertical-align: middle;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.table td:last-child > form {
+    display: inline-block;
+    margin: 0;
+    vertical-align: middle;
 }
 
 .table td:last-child > button.btn {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 32px;
     height: 32px;
-    margin-left: auto;
     padding: 0;
     border-color: transparent;
     background: transparent;
     color: var(--muted);
     font-size: 18px;
     font-weight: 700;
+    vertical-align: middle;
 }
 
 .table td:last-child > button.btn:hover {

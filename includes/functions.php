@@ -25,6 +25,36 @@ function initials($name)
     return $letters === '' ? '?' : $letters;
 }
 
+// How many submitted tasks are waiting for this reviewer; drives the sidebar badge.
+function countAwaitingReview($pdo, $user_id, $role)
+{
+    if ($role !== 'admin' && $role !== 'manager') {
+        return 0;
+    }
+
+    try {
+        if ($role === 'admin') {
+            $stmt = $pdo->query("SELECT COUNT(*) FROM tasks WHERE status = 'in_review'");
+        } else {
+            $stmt = $pdo->prepare(
+                "SELECT COUNT(*) FROM tasks
+                 WHERE status = 'in_review'
+                   AND project_id IN (
+                       SELECT project_id FROM project_members
+                       WHERE user_id = ? AND project_role = 'manager'
+                   )"
+            );
+            $stmt->execute([(int) $user_id]);
+        }
+
+        return (int) $stmt->fetchColumn();
+    } catch (PDOException $e) {
+        logError($e->getMessage());
+
+        return 0;
+    }
+}
+
 // Hidden CSRF token input for POST forms.
 function csrfField()
 {

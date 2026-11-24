@@ -127,7 +127,7 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - Invalid or missing ID (e.g. in `edit.php`, `view.php`) → friendly message + redirect.
 - Multi-step writes (create project with team, multi-assign, submit with files, delete with files) run in one transaction.
 - Login and registration pages use a split two-panel layout without the shared sidebar. Keep a link to the other account action beside the form.
-- Other pages use the shared left sidebar for navigation. On small screens, the sidebar moves above the main content. Sidebar links depend on role (Projects for admin and manager, Users for admin only).
+- Other pages use the shared left sidebar for navigation. On small screens, the sidebar moves above the main content. Sidebar links depend on role: Dashboard, Tasks and Profile for everyone; Review and Projects for admin and manager; Users for admin only. Review shows how many tasks are waiting for review.
 - Task, project, and admin user list actions open in a modal from a three-dot button. Give the modal clear spacing, a close button, Escape-key support, and backdrop dismissal. Keep existing role and self-account restrictions.
 - Pages do not display a footer. The shared layout closes through `includes/layout_end.php`.
 
@@ -169,6 +169,9 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - Past due dates allowed (needed for overdue).
 - Default sort: `due_date ASC, created_at DESC`.
 - Empty result → "No tasks found."
+- Quick add: when the list is filtered to one project, admin and manager can add a task inline (title, assignee, due date). It is saved as a medium-priority `todo` task in that project. The full create page stays for multi-assign and for setting description, priority, and status.
+- A project filter also shows that project's context (manager and team size) with a link to its team page.
+- Review queue: with the `in_review` filter, admin and manager see the tasks waiting for review with an **Approve** button on each row. Returning work with a reason still happens on the task page.
 
 ### 4.5 Submit and review workflow (on `view.php`)
 
@@ -176,7 +179,7 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 |---|---|---|---|
 | todo | in_progress | Assigned member (or admin) | "Start" button |
 | todo / in_progress | in_review | Assigned member | Submit for review (files required) |
-| in_review | done | Manager of the project (or admin) | Approve |
+| in_review | done | Manager of the project (or admin) | Approve (on the task page or inline in the review queue) |
 | in_review | in_progress | Manager of the project (or admin) | Return, with a required reason |
 
 - Any other transition is rejected on the server, including a member posting `done`. While a task is `in_review` or `done`, the member cannot submit again.
@@ -273,7 +276,7 @@ Position update: reopen Phase 3 to make `positions` project-scoped; reopen Phase
 
 ---
 
-## 7. Test Cases (40)
+## 7. Test Cases (41)
 
 Record in a table: `Test Case | Input | Expected | Actual | Pass/Fail`.
 
@@ -317,3 +320,4 @@ Record in a table: `Test Case | Input | Expected | Actual | Pass/Fail`.
 38. Add a position with a duplicate title within the same project → rejected; same title in a different project is allowed.
 39. Member opens the team page of a project they are assigned to → sees members and positions read-only. Member POSTs a position change → blocked.
 40. Member dashboard shows **My teams** with the project, its manager, and the member's own position; the list's link opens that project's read-only team page.
+41. Manager approves a task from the review queue → the task becomes `done` and leaves the queue; approving the same task again is rejected.

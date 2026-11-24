@@ -24,6 +24,12 @@ if ($raw_id === false) {
 
 $id = (int) $raw_id;
 $view_url = BASE_URL . '/pages/tasks/view.php?id=' . $id;
+
+// The review queue approves in place, so it asks to come back to the queue.
+$return_to = sanitize($_POST['return'] ?? '');
+$after_url = $return_to === 'queue'
+    ? BASE_URL . '/pages/tasks/index.php?status=in_review'
+    : $view_url;
 $user_id = (int) $_SESSION['user_id'];
 $role = $_SESSION['role'] ?? '';
 $sql = 'SELECT t.id, t.project_id, t.status FROM tasks t WHERE t.id = ?';
@@ -56,12 +62,12 @@ try {
     $access = requireProjectAccess((int) $task['project_id'], [], '/pages/tasks/index.php?msg=notfound');
 
     if ($access !== 'admin' && $access !== 'manager') {
-        header('Location: ' . $view_url . '&msg=forbidden');
+        header('Location: ' . $after_url . '&msg=forbidden');
         exit;
     }
 
     if ($task['status'] !== 'in_review') {
-        header('Location: ' . $view_url . '&msg=review_conflict');
+        header('Location: ' . $after_url . '&msg=review_conflict');
         exit;
     }
 
@@ -76,16 +82,16 @@ try {
         $stmt->execute([$user_id, $id]);
 
         if ($stmt->rowCount() !== 1) {
-            header('Location: ' . $view_url . '&msg=review_conflict');
+            header('Location: ' . $after_url . '&msg=review_conflict');
             exit;
         }
 
-        header('Location: ' . $view_url . '&msg=approved');
+        header('Location: ' . $after_url . '&msg=approved');
         exit;
     }
 
     if ($action !== 'return') {
-        header('Location: ' . $view_url . '&msg=review_conflict');
+        header('Location: ' . $after_url . '&msg=review_conflict');
         exit;
     }
 
@@ -111,7 +117,7 @@ try {
 
     if ($stmt->rowCount() !== 1) {
         $pdo->rollBack();
-        header('Location: ' . $view_url . '&msg=review_conflict');
+        header('Location: ' . $after_url . '&msg=review_conflict');
         exit;
     }
 
@@ -120,7 +126,7 @@ try {
     $stmt->execute([$id, $user_id, $reason]);
     $pdo->commit();
 
-    header('Location: ' . $view_url . '&msg=returned');
+    header('Location: ' . $after_url . '&msg=returned');
     exit;
 } catch (PDOException $e) {
     if ($pdo->inTransaction()) {
@@ -128,6 +134,6 @@ try {
     }
 
     logError($e->getMessage());
-    header('Location: ' . $view_url . '&msg=db');
+    header('Location: ' . $after_url . '&msg=db');
     exit;
 }

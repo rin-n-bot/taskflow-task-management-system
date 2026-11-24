@@ -10,9 +10,24 @@ $current_role = $_SESSION['role'] ?? '';
 $current_name = $_SESSION['name'] ?? '';
 $initials = initials($current_name);
 
+// Pages set their own trail; anything else falls back to the page title.
+if (empty($breadcrumb)) {
+    $breadcrumb = [
+        ['label' => 'Task Flow', 'url' => '/pages/dashboard.php'],
+        ['label' => $page_title, 'url' => null],
+    ];
+}
+
+$review_count = 0;
+
+if (isLoggedIn()) {
+    $review_count = countAwaitingReview($pdo, (int) ($_SESSION['user_id'] ?? 0), $current_role);
+}
+
 // Which sidebar entry stays highlighted for each page.
 $is_dashboard = $page_title === 'Dashboard';
 $is_tasks = in_array($page_title, ['Tasks', 'New task', 'Edit task', 'Task details', 'Submit for review'], true);
+$is_review = $page_title === 'Review queue';
 $is_projects = in_array($page_title, ['Projects', 'New project', 'Edit project', 'Project team'], true);
 $is_users = $page_title === 'Users';
 $is_profile = $page_title === 'Profile';
@@ -21,6 +36,7 @@ $is_profile = $page_title === 'Profile';
 $nav_paths = [
     'home' => 'M3 11.5 12 4l9 7.5M5.5 10v9h13v-9',
     'tasks' => 'M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4 6.5h.01M4 12h.01M4 17.5h.01',
+    'inbox' => 'M4 13.5 6.5 6h11l2.5 7.5V18H4zM4 13.5h4l1 2h6l1-2h4',
     'folder' => 'M3.5 7h6l2 2h9v9.5h-17z',
     'users' => 'M9 11.5a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM3 20c0-3.3 2.7-5.6 6-5.6s6 2.3 6 5.6M16.4 5.6a3 3 0 0 1 0 5.8M17.6 14.6c2.1.7 3.4 2.5 3.4 5.4',
     'user' => 'M12 12.2a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4',
@@ -59,8 +75,6 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                 <?php if (isLoggedIn()): ?>
                     <?php if ($current_role === 'admin' || $current_role === 'manager'): ?>
                         <a class="btn btn-primary sidebar-cta" href="<?php echo BASE_URL; ?>/pages/tasks/create.php">New task</a>
-                    <?php else: ?>
-                        <a class="btn btn-primary sidebar-cta" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">My tasks</a>
                     <?php endif; ?>
 
                     <nav class="nav" aria-label="Main navigation">
@@ -68,7 +82,7 @@ foreach ($nav_paths as $icon_name => $icon_path) {
 
                         <a class="nav-item<?php echo $is_dashboard ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/dashboard.php">
                             <?php echo $nav_icons['home']; ?>
-                            <span>Home</span>
+                            <span>Dashboard</span>
                         </a>
 
                         <a class="nav-item<?php echo $is_tasks ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">
@@ -77,6 +91,14 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                         </a>
 
                         <?php if ($current_role === 'admin' || $current_role === 'manager'): ?>
+                            <a class="nav-item<?php echo $is_review ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?status=in_review">
+                                <?php echo $nav_icons['inbox']; ?>
+                                <span>Review</span>
+                                <?php if ($review_count > 0): ?>
+                                    <span class="nav-badge"><?php echo (int) $review_count; ?></span>
+                                <?php endif; ?>
+                            </a>
+
                             <a class="nav-item<?php echo $is_projects ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/index.php">
                                 <?php echo $nav_icons['folder']; ?>
                                 <span>Projects</span>
@@ -130,9 +152,16 @@ foreach ($nav_paths as $icon_name => $icon_path) {
             <?php if (!$is_auth_page): ?>
                 <header class="topbar">
                     <nav class="breadcrumb" aria-label="Breadcrumb">
-                        <a href="<?php echo BASE_URL; ?>/pages/dashboard.php">Task Flow</a>
-                        <span class="breadcrumb-sep">/</span>
-                        <strong><?php echo e($page_title); ?></strong>
+                        <?php foreach ($breadcrumb as $crumb_index => $crumb): ?>
+                            <?php if ($crumb_index > 0): ?>
+                                <span class="breadcrumb-sep">/</span>
+                            <?php endif; ?>
+                            <?php if (!empty($crumb['url'])): ?>
+                                <a href="<?php echo BASE_URL . e($crumb['url']); ?>"><?php echo e($crumb['label']); ?></a>
+                            <?php else: ?>
+                                <strong><?php echo e($crumb['label']); ?></strong>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
                     </nav>
 
                     <?php if (isLoggedIn()): ?>

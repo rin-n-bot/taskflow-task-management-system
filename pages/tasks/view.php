@@ -237,6 +237,19 @@ $code = sanitize($_GET['msg'] ?? '');
 $notice = $notices[$code] ?? '';
 $problem = $problems[$code] ?? '';
 
+// The trail keeps the project and the task in view, so the page title is never ambiguous.
+$breadcrumb = [];
+
+if ($is_admin || $is_manager) {
+    $breadcrumb[] = ['label' => 'Projects', 'url' => '/pages/projects/index.php'];
+}
+
+$breadcrumb[] = [
+    'label' => $task['project_title'],
+    'url' => '/pages/tasks/index.php?project_id=' . (int) $task['project_id'],
+];
+$breadcrumb[] = ['label' => 'Task', 'url' => null];
+
 $page_title = 'Task details';
 require_once BASE_PATH . '/includes/header.php';
 ?>
