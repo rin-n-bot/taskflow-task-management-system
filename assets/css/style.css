@@ -13,6 +13,8 @@ body.theme-light {
     --danger-soft: #fdecec;
     --success: #15803d;
     --success-soft: #e8f6ee;
+    --warning: #b45309;
+    --warning-soft: #fef3c7;
     --info-soft: #e8f0fe;
 }
 
@@ -409,6 +411,7 @@ select:focus-visible {
 .badge-high,
 .badge-todo,
 .badge-in-progress,
+.badge-in-review,
 .badge-done {
     display: inline-block;
     padding: 0.1rem 0.5rem;
@@ -437,6 +440,11 @@ select:focus-visible {
 .badge-todo {
     background: var(--surface-alt);
     color: var(--muted);
+}
+
+.badge-in-review {
+    background: var(--warning-soft);
+    color: var(--warning);
 }
 
 /* Alerts and empty states */

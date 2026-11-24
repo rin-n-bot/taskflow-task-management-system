@@ -12,26 +12,38 @@ $is_manager = $role === 'manager';
 $user_name = $_SESSION['name'] ?? 'there';
 $dashboard_error = '';
 
-$task_counts = [
-    'todo' => 0,
-    'in_progress' => 0,
-    'done' => 0,
-    'overdue' => 0,
-];
+$task_counts = ['overdue' => 0];
+
+foreach (taskStatuses() as $status_key => $status_label) {
+    $task_counts[$status_key] = 0;
+}
+
 $project_count = 0;
 $member_count = 0;
 $my_teams = [];
 
 try {
-    $task_sql = 'SELECT
-                    COUNT(CASE WHEN status = ? THEN 1 END) AS todo_count,
-                    COUNT(CASE WHEN status = ? THEN 1 END) AS in_progress_count,
-                    COUNT(CASE WHEN status = ? THEN 1 END) AS done_count,
-                    COUNT(CASE WHEN due_date < CURDATE() AND status <> ? THEN 1 END) AS overdue_count
-                 FROM tasks';
-    $task_params = ['todo', 'in_progress', 'done', 'done'];
+    // One counted column per allowed status, taken from the shared status list.
+    $count_columns = [];
+    $task_params = [];
 
-    if (!$is_admin) {
+    foreach (taskStatuses() as $status_key => $status_label) {
+        $count_columns[] = 'COUNT(CASE WHEN status = ? THEN 1 END) AS ' . $status_key . '_count';
+        $task_params[] = $status_key;
+    }
+
+    $task_sql = 'SELECT ' . implode(', ', $count_columns) . ',
+                        COUNT(CASE WHEN due_date < CURDATE() AND status <> ? THEN 1 END) AS overdue_count
+                 FROM tasks';
+    $task_params[] = 'done';
+
+    // Access scoping happens in SQL: admins see everything, managers their projects, members their own tasks.
+    if ($is_manager) {
+        $task_sql .= " WHERE project_id IN (
+            SELECT project_id FROM project_members WHERE user_id = ? AND project_role = 'manager'
+        )";
+        $task_params[] = $user_id;
+    } elseif (!$is_admin) {
         $task_sql .= ' WHERE assigned_to = ?';
         $task_params[] = $user_id;
     }
@@ -40,12 +52,11 @@ try {
     $task_stmt->execute($task_params);
     $task_summary = $task_stmt->fetch();
 
-    $task_counts = [
-        'todo' => (int) $task_summary['todo_count'],
-        'in_progress' => (int) $task_summary['in_progress_count'],
-        'done' => (int) $task_summary['done_count'],
-        'overdue' => (int) $task_summary['overdue_count'],
-    ];
+    foreach (taskStatuses() as $status_key => $status_label) {
+        $task_counts[$status_key] = (int) $task_summary[$status_key . '_count'];
+    }
+
+    $task_counts['overdue'] = (int) $task_summary['overdue_count'];
 
     if ($is_admin) {
         $project_stmt = $pdo->query('SELECT COUNT(*) FROM projects');
@@ -74,11 +85,24 @@ try {
     $dashboard_error = 'Something went wrong. Please try again.';
 }
 
+// Pages that block an action redirect here, so the reason has to be shown.
+$messages = [
+    'forbidden' => "You don't have access to that page.",
+    'notfound' => 'That record was not found.',
+];
+
+$notice = $messages[sanitize($_GET['msg'] ?? '')] ?? '';
+
 $page_title = 'Dashboard';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
 <h1>Dashboard</h1>
+
+<?php if ($notice !== ''): ?>
+    <div class="alert-error"><?php echo e($notice); ?></div>
+<?php endif; ?>
+
 <p>Welcome, <?php echo e($user_name); ?>. Here is your task summary.</p>
 
 <?php if ($dashboard_error !== ''): ?>
@@ -87,23 +111,25 @@ require_once BASE_PATH . '/includes/header.php';
     <section aria-labelledby="task-summary-heading">
         <h2 id="task-summary-heading">Tasks</h2>
         <div class="row">
-            <section aria-label="To do tasks">
-                <h3>To do</h3>
-                <p><strong><?php echo $task_counts['todo']; ?></strong></p>
-            </section>
-            <section aria-label="In progress tasks">
-                <h3>In progress</h3>
-                <p><strong><?php echo $task_counts['in_progress']; ?></strong></p>
-            </section>
-            <section aria-label="Completed tasks">
-                <h3>Done</h3>
-                <p><strong><?php echo $task_counts['done']; ?></strong></p>
-            </section>
+            <?php foreach (taskStatuses() as $status_key => $status_label): ?>
+                <section aria-label="<?php echo e($status_label); ?> tasks">
+                    <h3><?php echo e($status_label); ?></h3>
+                    <p><strong><?php echo (int) $task_counts[$status_key]; ?></strong></p>
+                </section>
+            <?php endforeach; ?>
             <section aria-label="Overdue tasks">
                 <h3>Overdue</h3>
-                <p class="is-overdue"><strong><?php echo $task_counts['overdue']; ?></strong></p>
+                <p class="is-overdue"><strong><?php echo (int) $task_counts['overdue']; ?></strong></p>
             </section>
         </div>
+
+        <?php if ($is_admin || $is_manager): ?>
+            <p>
+                <strong>Awaiting review:</strong> <?php echo (int) $task_counts['in_review']; ?>
+                &middot;
+                <a href="<?php echo BASE_URL; ?>/pages/tasks/index.php?status=in_review">Open the review list</a>
+            </p>
+        <?php endif; ?>
     </section>
 
     <?php if (!$is_admin && !$is_manager): ?>
