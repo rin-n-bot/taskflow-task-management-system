@@ -19,10 +19,12 @@ if ($id === false) {
 try {
     $sql = 'SELECT t.id, t.title, t.description, t.priority, t.status, t.due_date,
                    t.created_at, t.assigned_to, t.project_id,
-                   p.title AS project_title, u.name AS assignee_name
+                   p.title AS project_title, u.name AS assignee_name,
+                   creator.name AS creator_name
             FROM tasks t
             JOIN projects p ON p.id = t.project_id
             JOIN users u ON u.id = t.assigned_to
+            LEFT JOIN users creator ON creator.id = t.created_by
             WHERE t.id = ?';
     $params = [(int) $id];
 
@@ -238,7 +240,7 @@ $notice = $notices[$code] ?? '';
 $problem = $problems[$code] ?? '';
 
 // The trail keeps the project and the task in view, so the page title is never ambiguous.
-$breadcrumb = [];
+$breadcrumb = [['label' => 'Task Flow', 'url' => '/pages/dashboard.php']];
 
 if ($is_admin || $is_manager) {
     $breadcrumb[] = ['label' => 'Projects', 'url' => '/pages/projects/index.php'];
@@ -438,6 +440,17 @@ require_once BASE_PATH . '/includes/header.php';
                     </dd>
                     <dt>Due date</dt>
                     <dd><?php echo e(date('M j, Y', strtotime($task['due_date']))); ?></dd>
+                    <dt>Created by</dt>
+                    <dd>
+                        <?php if ($task['creator_name'] === null): ?>
+                            &mdash;
+                        <?php else: ?>
+                            <span class="row">
+                                <span class="avatar" aria-hidden="true"><?php echo e(initials($task['creator_name'])); ?></span>
+                                <span><?php echo e($task['creator_name']); ?></span>
+                            </span>
+                        <?php endif; ?>
+                    </dd>
                     <dt>Created</dt>
                     <dd><?php echo e(date('M j, Y', strtotime($task['created_at']))); ?></dd>
                 </dl>

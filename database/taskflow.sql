@@ -75,6 +75,7 @@ CREATE TABLE tasks (
     id INT AUTO_INCREMENT PRIMARY KEY,
     project_id INT NOT NULL,
     assigned_to INT NOT NULL,
+    created_by INT NULL,
     title VARCHAR(150) NOT NULL,
     description TEXT NULL,
     priority ENUM('low', 'medium', 'high') NOT NULL DEFAULT 'medium',
@@ -89,6 +90,9 @@ CREATE TABLE tasks (
     CONSTRAINT fk_tasks_assigned_to
         FOREIGN KEY (assigned_to) REFERENCES users (id)
         ON DELETE RESTRICT,
+    CONSTRAINT fk_tasks_created_by
+        FOREIGN KEY (created_by) REFERENCES users (id)
+        ON DELETE SET NULL,
     CONSTRAINT fk_tasks_reviewed_by
         FOREIGN KEY (reviewed_by) REFERENCES users (id)
         ON DELETE SET NULL

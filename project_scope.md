@@ -50,7 +50,7 @@ Database: `taskflow`. `database/taskflow.sql` creates the tables and seeds only 
 
 **project_members**: project_id INT FK→projects.id ON DELETE CASCADE, user_id INT FK→users.id ON DELETE RESTRICT, project_role ENUM('manager','member') default 'member', position_id INT NULL FK→positions.id ON DELETE SET NULL, created_at TIMESTAMP. PRIMARY KEY (project_id, user_id). One manager per project is enforced by the app.
 
-**tasks**: id (PK), project_id INT FK→projects.id ON DELETE CASCADE, assigned_to INT FK→users.id ON DELETE RESTRICT, title VARCHAR(150), description TEXT, priority ENUM('low','medium','high') default 'medium', status ENUM('todo','in_progress','in_review','done') default 'todo', due_date DATE, reviewed_by INT NULL FK→users.id ON DELETE SET NULL, reviewed_at DATETIME NULL, created_at TIMESTAMP.
+**tasks**: id (PK), project_id INT FK→projects.id ON DELETE CASCADE, assigned_to INT FK→users.id ON DELETE RESTRICT, created_by INT NULL FK→users.id ON DELETE SET NULL, title VARCHAR(150), description TEXT, priority ENUM('low','medium','high') default 'medium', status ENUM('todo','in_progress','in_review','done') default 'todo', due_date DATE, reviewed_by INT NULL FK→users.id ON DELETE SET NULL, reviewed_at DATETIME NULL, created_at TIMESTAMP.
 
 **comments**: id (PK), task_id INT FK→tasks.id ON DELETE CASCADE, user_id INT FK→users.id ON DELETE CASCADE, body TEXT (text only), created_at TIMESTAMP.
 
@@ -97,7 +97,7 @@ taskflow/
 ├── config/database.php          (PDO connection, central)
 ├── includes/{header.php, layout_end.php, functions.php, auth.php}
 ├── pages/
-│   ├── login.php, register.php, logout.php, dashboard.php, profile.php
+│   ├── login.php, register.php, logout.php, dashboard.php, profile.php, teams.php
 │   ├── projects/{index,create,edit,delete,team}.php
 │   ├── tasks/{index,create,edit,delete,view,submit,review,download,comment_delete}.php
 │   └── admin/users.php
@@ -127,7 +127,7 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - Invalid or missing ID (e.g. in `edit.php`, `view.php`) → friendly message + redirect.
 - Multi-step writes (create project with team, multi-assign, submit with files, delete with files) run in one transaction.
 - Login and registration pages use a split two-panel layout without the shared sidebar. Keep a link to the other account action beside the form.
-- Other pages use the shared left sidebar for navigation. On small screens, the sidebar moves above the main content. Sidebar links depend on role: Dashboard, Tasks and Profile for everyone; Review and Projects for admin and manager; Users for admin only. Review shows how many tasks are waiting for review.
+- Other pages use the shared left sidebar for navigation. On small screens, the sidebar moves above the main content. Sidebar links depend on role: Dashboard, Tasks and Profile for everyone; **My teams** for members; Review and Projects for admin and manager; Users for admin only. Review shows how many tasks are waiting for review.
 - Task, project, and admin user list actions open in a modal from a three-dot button. Give the modal clear spacing, a close button, Escape-key support, and backdrop dismissal. Keep existing role and self-account restrictions.
 - Pages do not display a footer. The shared layout closes through `includes/layout_end.php`.
 
@@ -143,13 +143,13 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 
 - Admin: task counts by status, overdue count, tasks awaiting review, total projects, total members.
 - Manager: same counts, limited to projects they manage.
-- Member: own task counts by status, own overdue count, and a **My teams** list of the projects they belong to (project, manager, their own position, and a link to the read-only team page). The projects list is closed to members, so this list is how they reach a team page without opening a task.
+- Member: own task counts by status, own overdue count. Their projects and positions live on the **My teams** page (see 4.3), not on the dashboard.
 - Overdue = `due_date < CURDATE() AND status != 'done'`.
 - The app uses the light theme only; there is no theme toggle.
 
 ### 4.3 Projects and project team
 
-- Admin: full CRUD, list with search-by-title (GET), shown as project cards (manager, member avatars, task progress, overdue count). Manager: list of projects they manage. Members do not see the projects list, but they can open the Team page for projects they are assigned to. They reach it from the dashboard's **My teams** list, from a task on their task list, or from a task's detail page.
+- Admin: full CRUD, list with search-by-title (GET), shown as project cards (manager, member avatars, task progress, overdue count). Manager: list of projects they manage. Members do not see the projects list; they get a **My teams** page in the sidebar instead (`teams.php`), listing the projects they belong to with the manager, their own position, and their teammates, plus links to the team page and their tasks. They can also reach a team page from one of their tasks.
 - Create/edit: title required (max 150), description max 1000, exactly one manager (user with role `manager`), and members (checkboxes, users with role `member`). Saved in one transaction.
 - A user may appear once per project. Adding a second manager is rejected.
 - Team page (`team.php`): shows each member with their position. The project's manager creates, renames, and deletes position titles for their own project and assigns each member's position. The admin views the team and positions read-only. Members assigned to the project can also view this page in read-only mode to see who their manager and teammates are. The manager cannot add or remove members.
@@ -171,6 +171,7 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - Empty result → "No tasks found."
 - Quick add: when the list is filtered to one project, admin and manager can add a task inline (title, assignee, due date). It is saved as a medium-priority `todo` task in that project. The full create page stays for multi-assign and for setting description, priority, and status.
 - A project filter also shows that project's context (manager and team size) with a link to its team page.
+- The list shows who created each task (`created_by`), its comment and file counts, and highlights an overdue due date. When the list is filtered to one project, the Project column is dropped because it repeats one value.
 - Review queue: with the `in_review` filter, admin and manager see the tasks waiting for review with an **Approve** button on each row. Returning work with a reason still happens on the task page.
 
 ### 4.5 Submit and review workflow (on `view.php`)
@@ -319,5 +320,5 @@ Record in a table: `Test Case | Input | Expected | Actual | Pass/Fail`.
 37. Delete a position still held by a project member → succeeds; those members lose the label (`position_id` set to NULL).
 38. Add a position with a duplicate title within the same project → rejected; same title in a different project is allowed.
 39. Member opens the team page of a project they are assigned to → sees members and positions read-only. Member POSTs a position change → blocked.
-40. Member dashboard shows **My teams** with the project, its manager, and the member's own position; the list's link opens that project's read-only team page.
+40. Member opens **My teams** from the sidebar → sees each project with its manager, their own position and teammates; the link opens that project's read-only team page.
 41. Manager approves a task from the review queue → the task becomes `done` and leaves the queue; approving the same task again is rejected.

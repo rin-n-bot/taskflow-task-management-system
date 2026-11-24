@@ -28,6 +28,7 @@ if (isLoggedIn()) {
 $is_dashboard = $page_title === 'Dashboard';
 $is_tasks = in_array($page_title, ['Tasks', 'New task', 'Edit task', 'Task details', 'Submit for review'], true);
 $is_review = $page_title === 'Review queue';
+$is_teams = $page_title === 'My teams';
 $is_projects = in_array($page_title, ['Projects', 'New project', 'Edit project', 'Project team'], true);
 $is_users = $page_title === 'Users';
 $is_profile = $page_title === 'Profile';
@@ -89,6 +90,13 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                             <?php echo $nav_icons['tasks']; ?>
                             <span>Tasks</span>
                         </a>
+
+                        <?php if ($current_role === 'member'): ?>
+                            <a class="nav-item<?php echo $is_teams ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/teams.php">
+                                <?php echo $nav_icons['users']; ?>
+                                <span>My teams</span>
+                            </a>
+                        <?php endif; ?>
 
                         <?php if ($current_role === 'admin' || $current_role === 'manager'): ?>
                             <a class="nav-item<?php echo $is_review ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?status=in_review">

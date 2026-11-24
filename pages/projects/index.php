@@ -19,7 +19,7 @@ $projects = [];
 $db_error = '';
 
 try {
-    $sql = "SELECT p.id, p.title, p.created_at,
+    $sql = "SELECT p.id, p.title, p.description, p.created_at,
                 (SELECT u.name
                  FROM project_members pm
                  JOIN users u ON u.id = pm.user_id
@@ -29,6 +29,9 @@ try {
                  JOIN users u ON u.id = pm.user_id
                  WHERE pm.project_id = p.id AND pm.project_role = 'member') AS member_names,
                 (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS task_count,
+                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'todo') AS todo_count,
+                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'in_progress') AS progress_count,
+                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'in_review') AS review_count,
                 (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done') AS done_count,
                 (SELECT COUNT(*) FROM tasks t
                  WHERE t.project_id = p.id AND t.status <> 'done' AND t.due_date < CURDATE()) AS overdue_count
@@ -60,7 +63,11 @@ try {
         $projects[$index]['task_total'] = (int) $project['task_count'];
         $projects[$index]['done_total'] = (int) $project['done_count'];
         $projects[$index]['overdue_total'] = (int) $project['overdue_count'];
-        $projects[$index]['task_label'] = (int) $project['task_count'] === 1 ? '1 task' : (int) $project['task_count'] . ' tasks';
+
+        $description = trim((string) $project['description']);
+        $projects[$index]['description_snippet'] = mb_strlen($description) > 96
+            ? mb_substr($description, 0, 96) . '…'
+            : $description;
     }
 } catch (PDOException $e) {
     logError($e->getMessage());
@@ -138,10 +145,20 @@ require_once BASE_PATH . '/includes/header.php';
                     </div>
                 </div>
 
+                <?php if ($project['description_snippet'] !== ''): ?>
+                    <p class="muted-text"><?php echo e($project['description_snippet']); ?></p>
+                <?php endif; ?>
+
                 <div>
                     <div class="card-meta">
-                        <span><?php echo e($project['task_label']); ?></span>
-                        <span><?php echo (int) $project['done_total']; ?> done</span>
+                        <?php if ((int) $project['task_total'] === 0): ?>
+                            <span>No tasks yet</span>
+                        <?php else: ?>
+                            <span>To do <?php echo (int) $project['todo_count']; ?></span>
+                            <span>In progress <?php echo (int) $project['progress_count']; ?></span>
+                            <span>In review <?php echo (int) $project['review_count']; ?></span>
+                            <span>Done <?php echo (int) $project['done_total']; ?></span>
+                        <?php endif; ?>
                         <?php if ((int) $project['overdue_total'] > 0): ?>
                             <span class="is-overdue"><?php echo (int) $project['overdue_total']; ?> overdue</span>
                         <?php endif; ?>

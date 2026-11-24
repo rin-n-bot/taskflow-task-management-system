@@ -113,12 +113,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (empty($errors)) {
             try {
                 $stmt = $pdo->prepare(
-                    'INSERT INTO tasks (project_id, assigned_to, title, description, priority, status, due_date)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO tasks (project_id, assigned_to, created_by, title, description, priority, status, due_date)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
                 );
                 $stmt->execute([
                     $quick_project,
                     $quick_assignee,
+                    $user_id,
                     $quick_title,
                     '',
                     'medium',
@@ -159,10 +160,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 try {
     $sql = 'SELECT t.id, t.title, t.description, t.priority, t.status, t.due_date,
                    t.created_at, t.assigned_to, t.project_id,
-                   p.title AS project_title, u.name AS assignee_name
+                   (t.due_date < CURDATE() AND t.status <> \'done\') AS is_overdue,
+                   p.title AS project_title, u.name AS assignee_name,
+                   creator.name AS creator_name,
+                   (SELECT COUNT(*) FROM comments cm WHERE cm.task_id = t.id) AS comment_count,
+                   (SELECT COUNT(*) FROM submission_files sf
+                    JOIN submissions s ON s.id = sf.submission_id
+                    WHERE s.task_id = t.id) AS file_count
             FROM tasks t
             JOIN projects p ON t.project_id = p.id
-            JOIN users u ON t.assigned_to = u.id';
+            JOIN users u ON t.assigned_to = u.id
+            LEFT JOIN users creator ON creator.id = t.created_by';
 
     $where = [];
     $params = [];
@@ -210,6 +218,21 @@ try {
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $tasks = $stmt->fetchAll();
+
+    // Build the small metadata line once, so the HTML only prints it.
+    foreach ($tasks as $index => $task) {
+        $meta_parts = [];
+
+        if ((int) $task['comment_count'] > 0) {
+            $meta_parts[] = (int) $task['comment_count'] === 1 ? '1 comment' : (int) $task['comment_count'] . ' comments';
+        }
+
+        if ((int) $task['file_count'] > 0) {
+            $meta_parts[] = (int) $task['file_count'] === 1 ? '1 file' : (int) $task['file_count'] . ' files';
+        }
+
+        $tasks[$index]['meta_label'] = implode(' · ', $meta_parts);
+    }
 
     if ($is_admin) {
         $projects = $pdo->query('SELECT id, title FROM projects ORDER BY title')->fetchAll();
@@ -308,7 +331,7 @@ if ($is_review_queue) {
 $can_quick_add = $project_id > 0 && ($is_admin || $is_manager) && !$is_review_queue;
 
 // The breadcrumb carries where the user is, so the page title never has to.
-$breadcrumb = [];
+$breadcrumb = [['label' => 'Task Flow', 'url' => '/pages/dashboard.php']];
 
 if ($project_info !== null) {
     if ($is_admin || $is_manager) {
@@ -316,14 +339,11 @@ if ($project_info !== null) {
     }
 
     $breadcrumb[] = ['label' => $project_info['title'], 'url' => null];
+} elseif ($is_review_queue) {
+    $breadcrumb[] = ['label' => 'Tasks', 'url' => '/pages/tasks/index.php'];
 }
 
 $breadcrumb[] = ['label' => $is_review_queue ? 'Review queue' : 'Tasks', 'url' => null];
-
-// The queue is reached from the task list, so keep that step in the trail.
-if ($is_review_queue && $project_info === null) {
-    array_splice($breadcrumb, 0, 0, [['label' => 'Tasks', 'url' => '/pages/tasks/index.php']]);
-}
 
 $page_title = $is_review_queue ? 'Review queue' : 'Tasks';
 require_once BASE_PATH . '/includes/header.php';
@@ -482,8 +502,11 @@ require_once BASE_PATH . '/includes/header.php';
         <thead>
             <tr>
                 <th>Title</th>
-                <th>Project</th>
+                <?php if ($project_id === 0): ?>
+                    <th>Project</th>
+                <?php endif; ?>
                 <th>Assignee</th>
+                <th>Created by</th>
                 <th>Priority</th>
                 <th>Status</th>
                 <th>Due date</th>
@@ -493,13 +516,30 @@ require_once BASE_PATH . '/includes/header.php';
         <tbody>
             <?php foreach ($tasks as $task): ?>
                 <tr>
-                    <td><?php echo e($task['title']); ?></td>
-                    <td><?php echo e($task['project_title']); ?></td>
+                    <td>
+                        <?php echo e($task['title']); ?>
+                        <?php if ($task['meta_label'] !== ''): ?>
+                            <div class="muted-text"><?php echo e($task['meta_label']); ?></div>
+                        <?php endif; ?>
+                    </td>
+                    <?php if ($project_id === 0): ?>
+                        <td><?php echo e($task['project_title']); ?></td>
+                    <?php endif; ?>
                     <td>
                         <span class="row">
                             <span class="avatar" aria-hidden="true"><?php echo e(initials($task['assignee_name'])); ?></span>
                             <span><?php echo e($task['assignee_name']); ?></span>
                         </span>
+                    </td>
+                    <td>
+                        <?php if ($task['creator_name'] === null): ?>
+                            &mdash;
+                        <?php else: ?>
+                            <span class="row">
+                                <span class="avatar" aria-hidden="true"><?php echo e(initials($task['creator_name'])); ?></span>
+                                <span><?php echo e($task['creator_name']); ?></span>
+                            </span>
+                        <?php endif; ?>
                     </td>
                     <td>
                         <span class="badge-<?php echo e($task['priority']); ?>">
@@ -511,7 +551,9 @@ require_once BASE_PATH . '/includes/header.php';
                             <?php echo e($statuses[$task['status']]); ?>
                         </span>
                     </td>
-                    <td><?php echo e(date('M j, Y', strtotime($task['due_date']))); ?></td>
+                    <td<?php echo (int) $task['is_overdue'] === 1 ? ' class="is-overdue"' : ''; ?>>
+                        <?php echo e(date('M j, Y', strtotime($task['due_date']))); ?>
+                    </td>
                     <td>
                         <?php if ($is_review_queue): ?>
                             <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php">

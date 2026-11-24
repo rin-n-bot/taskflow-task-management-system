@@ -125,14 +125,15 @@ try {
             // Each selected project member receives a separate task row.
             $stmt = $pdo->prepare(
                 'INSERT INTO tasks
-                    (project_id, assigned_to, title, description, priority, status, due_date)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+                    (project_id, assigned_to, created_by, title, description, priority, status, due_date)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             );
 
             foreach ($assignee_ids as $assignee_id) {
                 $stmt->execute([
                     $project_id,
                     $assignee_id,
+                    $user_id,
                     $title,
                     $description,
                     $priority,
