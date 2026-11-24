@@ -70,7 +70,8 @@ and submit files. Eight related tables.
   user's role from the database on every request.
 - `requireRole()` on every role-restricted page (`'admin'` for admin pages).
 - `requireProjectAccess()` on every project, task, comment, and file page.
-  Members additionally need `assigned_to === $_SESSION['user_id']`.
+  Members additionally need `assigned_to === $_SESSION['user_id']` for tasks,
+  but can view the team page of projects they belong to read-only.
 - A record the user may not see returns the same "not found" message as a
   missing record. Never reveal that it exists.
 - Never trust client input for role, status, user id, or project membership.

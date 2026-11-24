@@ -5,21 +5,23 @@ require_once BASE_PATH . '/includes/auth.php';
 
 requireLogin();
 
+// Members cannot open the projects list, so a project they may not see sends them to their tasks.
+$not_found_path = ($_SESSION['role'] ?? '') === 'member'
+    ? '/pages/tasks/index.php?msg=notfound'
+    : '/pages/projects/index.php?msg=notfound';
+
 $project_id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
 if ($project_id === false) {
-    header('Location: ' . BASE_URL . '/pages/projects/index.php?msg=notfound');
+    header('Location: ' . BASE_URL . $not_found_path);
     exit;
 }
 
 $project_id = (int) $project_id;
 
-// The admin may look at this page; only the project's manager changes positions.
-$access = requireProjectAccess(
-    $project_id,
-    ['admin', 'manager'],
-    '/pages/projects/index.php?msg=notfound'
-);
+// Admin, the project's manager, and its members may open this page.
+// Only the manager changes positions; everyone else sees it read-only.
+$access = requireProjectAccess($project_id, ['admin', 'manager', 'member'], $not_found_path);
 $can_manage_positions = $access === 'manager';
 
 $errors = [];
@@ -181,7 +183,7 @@ try {
     $project = $stmt->fetch();
 
     if (!$project) {
-        header('Location: ' . BASE_URL . '/pages/projects/index.php?msg=notfound');
+        header('Location: ' . BASE_URL . $not_found_path);
         exit;
     }
 
@@ -229,7 +231,11 @@ require_once BASE_PATH . '/includes/header.php';
 <p>Project: <?php echo e($project['title'] ?? ''); ?></p>
 
 <div class="row">
-    <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/index.php">Back to projects</a>
+    <?php if ($access === 'member'): ?>
+        <a class="btn" href="<?php echo BASE_URL; ?>/pages/dashboard.php">Back to dashboard</a>
+    <?php else: ?>
+        <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/index.php">Back to projects</a>
+    <?php endif; ?>
     <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo $project_id; ?>">View project tasks</a>
 </div>
 

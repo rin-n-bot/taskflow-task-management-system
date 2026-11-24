@@ -20,7 +20,8 @@ Role = what you may do in the system. Position (Developer, UI/UX, etc.) is a lab
 | Edit own profile, upload avatar | Yes | Yes | Yes |
 | Create / edit / delete projects | Yes | No | No |
 | Set a project's manager and members | Yes | No | No |
-| View projects | All | Only projects they manage | No |
+| View projects list | All | Only projects they manage | No |
+| View project team page | All | Own projects | Only assigned projects (read-only) |
 | Create / edit / delete tasks | Any project | Only in projects they manage | No |
 | Assign tasks | Any project member | Members of own project | No |
 | View tasks | All | Tasks of projects they manage | Only own assigned |
@@ -148,10 +149,10 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 
 ### 4.3 Projects and project team
 
-- Admin: full CRUD, list with search-by-title (GET). Manager: list of projects they manage, linking to the project's tasks and team page. Members do not see the page.
+- Admin: full CRUD, list with search-by-title (GET). Manager: list of projects they manage. Members do not see the projects list, but they can open the Team page for projects they are assigned to.
 - Create/edit: title required (max 150), description max 1000, exactly one manager (user with role `manager`), and members (checkboxes, users with role `member`). Saved in one transaction.
 - A user may appear once per project. Adding a second manager is rejected.
-- Team page (`team.php`): shows each member with their position. The project's manager creates, renames, and deletes position titles for their own project and assigns each member's position. The admin views the team and positions read-only. The manager cannot add or remove members.
+- Team page (`team.php`): shows each member with their position. The project's manager creates, renames, and deletes position titles for their own project and assigns each member's position. The admin views the team and positions read-only. Members assigned to the project can also view this page in read-only mode to see who their manager and teammates are. The manager cannot add or remove members.
 - Removing a member who still has tasks in the project is blocked ("Reassign or delete their tasks first."). Positions do not block member removal.
 - Deleting a position that members currently hold succeeds; those members simply lose the label (`position_id` becomes NULL).
 - Delete with confirm (warn: tasks, comments, submissions, and uploaded files are also deleted). Uploaded files are removed from disk after the database delete succeeds.
@@ -223,8 +224,8 @@ Aligned to the professor's weekly milestones (`final_project_guide.md` §5). Aut
 | # | Phase | Build | Professor's week |
 |---|---|---|---|
 | 1 | Proposal | Title, problem, users/roles, features, table list | 2 |
-| 2 | Scaffold | Folders, `config/database.php` (PDO), `includes/functions.php` and `includes/auth.php` (function names per `AGENTS.md`), shared header/layout includes, `style.css`, `index.php`, placeholders, `.htaccess` files, empty log | 3 |
-| 3 | Database | `taskflow.sql` with the 8-table schema and admin seed (real `password_hash`); create demo records through the website | 6–9 |
+| 2 | Scaffold | Folders, `config/database.php` (PDO), `includes/functions.php` and `includes/auth.php`, shared includes, `style.css`, `index.php`, placeholders, `.htaccess` files, empty log | 3 |
+| 3 | Database | `taskflow.sql` with the 8-table schema and admin seed; create demo records through the website | 6–9 |
 | 4 | Auth | register, login (lockout), logout, remember-username cookie, CSRF helpers, session settings | 10 (guide: 15) |
 | 5 | Projects + team | full CRUD + search + confirm delete, manager and members (transaction), project-scoped positions on `team.php`, access function | 10–11 |
 | 6 | Tasks list + view | JOIN, role-scoped filters, ownership and project access checks, Start action | 11 |
@@ -239,9 +240,9 @@ Aligned to the professor's weekly milestones (`final_project_guide.md` §5). Aut
 
 Functions are added when first needed: `sanitize`, `e`, `logError` at scaffold; `validateUser`, `csrfField`, `verifyCsrf` in Phase 4; `getProjectAccess`, `requireProjectAccess` in Phase 5; `validateTask` in Phase 7; `saveSubmissionFiles` in Phase 8. Full list and signatures live in `AGENTS.md`.
 
-Phases already built before the Manager/Positions/Submission update are reopened one at a time: redo Phase 3 first (new 8-table schema, then re-import), then update each finished phase to match this scope before starting the next unbuilt one. Do not skip ahead.
+Phases already built before the Manager/Positions/Submission update are reopened one at a time: redo Phase 3 first, then update each finished phase to match this scope before starting the next unbuilt one. Do not skip ahead.
 
-Position update: reopen Phase 3 to make `positions` project-scoped (`project_id` FK ON DELETE CASCADE, `UNIQUE (project_id, title)`, no seeded rows, `project_members.position_id` FK changed to `ON DELETE SET NULL`); reopen Phase 5 to add the position create/rename/delete + assign UI on `team.php` (admin view is read-only); remove `pages/admin/positions.php` (Phase 10) and the user-actions position field.
+Position update: reopen Phase 3 to make `positions` project-scoped; reopen Phase 5 to add the position create/rename/delete + assign UI on `team.php` (admin and members are read-only); remove `pages/admin/positions.php` (Phase 10) and the user-actions position field.
 
 ---
 
@@ -272,7 +273,7 @@ Position update: reopen Phase 3 to make `positions` project-scoped (`project_id`
 
 ---
 
-## 7. Test Cases (38)
+## 7. Test Cases (39)
 
 Record in a table: `Test Case | Input | Expected | Actual | Pass/Fail`.
 
@@ -314,3 +315,4 @@ Record in a table: `Test Case | Input | Expected | Actual | Pass/Fail`.
 36. Set a position that belongs to a different project, or for a user who is not a project member → rejected.
 37. Delete a position still held by a project member → succeeds; those members lose the label (`position_id` set to NULL).
 38. Add a position with a duplicate title within the same project → rejected; same title in a different project is allowed.
+39. Member opens the team page of a project they are assigned to → sees members and positions read-only. Member POSTs a position change → blocked.
