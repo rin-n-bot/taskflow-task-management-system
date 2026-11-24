@@ -27,7 +27,11 @@ try {
                 (SELECT GROUP_CONCAT(u.name ORDER BY u.name SEPARATOR ', ')
                  FROM project_members pm
                  JOIN users u ON u.id = pm.user_id
-                 WHERE pm.project_id = p.id AND pm.project_role = 'member') AS member_names
+                 WHERE pm.project_id = p.id AND pm.project_role = 'member') AS member_names,
+                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS task_count,
+                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done') AS done_count,
+                (SELECT COUNT(*) FROM tasks t
+                 WHERE t.project_id = p.id AND t.status <> 'done' AND t.due_date < CURDATE()) AS overdue_count
             FROM projects p";
     $params = [];
 
@@ -47,6 +51,17 @@ try {
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $projects = $stmt->fetchAll();
+
+    // Prepare the card values once, so the HTML only prints them.
+    foreach ($projects as $index => $project) {
+        $names = $project['member_names'];
+
+        $projects[$index]['members'] = ($names === null || $names === '') ? [] : explode(', ', $names);
+        $projects[$index]['task_total'] = (int) $project['task_count'];
+        $projects[$index]['done_total'] = (int) $project['done_count'];
+        $projects[$index]['overdue_total'] = (int) $project['overdue_count'];
+        $projects[$index]['task_label'] = (int) $project['task_count'] === 1 ? '1 task' : (int) $project['task_count'] . ' tasks';
+    }
 } catch (PDOException $e) {
     logError($e->getMessage());
     $db_error = 'Something went wrong. Please try again.';
@@ -110,65 +125,63 @@ require_once BASE_PATH . '/includes/header.php';
 <?php if ($db_error === '' && empty($projects)): ?>
     <p class="empty">No projects found.</p>
 <?php elseif (!empty($projects)): ?>
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Title</th>
-                <th>Manager</th>
-                <th>Members</th>
-                <th>Created</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php foreach ($projects as $project): ?>
-                <tr>
-                    <td>
-                        <span class="row">
-                            <span class="avatar" aria-hidden="true"><?php echo e(initials($project['title'])); ?></span>
-                            <span><?php echo e($project['title']); ?></span>
-                        </span>
-                    </td>
-                    <td>
-                        <span class="row">
-                            <span class="avatar" aria-hidden="true"><?php echo e(initials($project['manager_name'] ?? '')); ?></span>
-                            <span><?php echo e($project['manager_name'] ?? ''); ?></span>
-                        </span>
-                    </td>
-                    <td><?php echo $project['member_names'] === null ? '&mdash;' : e($project['member_names']); ?></td>
-                    <td><?php echo e(date('M j, Y', strtotime($project['created_at']))); ?></td>
-                    <td>
-                        <?php if ($is_admin): ?>
-                            <button type="button" class="btn" aria-label="Open actions for <?php echo e($project['title']); ?>" aria-haspopup="dialog" aria-controls="project-actions-<?php echo (int) $project['id']; ?>" data-action-dialog="project-actions-<?php echo (int) $project['id']; ?>">&#8942;</button>
-                            <dialog id="project-actions-<?php echo (int) $project['id']; ?>" aria-labelledby="project-actions-title-<?php echo (int) $project['id']; ?>">
-                                <div>
-                                    <header>
-                                        <h2 id="project-actions-title-<?php echo (int) $project['id']; ?>">Project actions</h2>
-                                        <form method="dialog">
-                                            <button type="submit" class="btn" aria-label="Close actions">&times;</button>
-                                        </form>
-                                    </header>
-                                    <p><?php echo e($project['title']); ?></p>
-                                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $project['id']; ?>">Team</a>
-                                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/edit.php?id=<?php echo (int) $project['id']; ?>">Edit</a>
-                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/delete.php" onsubmit="return confirm('Delete this project? Its tasks, comments, submissions, and uploaded files will also be deleted.');">
-                                        <?php echo csrfField(); ?>
-                                        <input type="hidden" name="id" value="<?php echo (int) $project['id']; ?>">
-                                        <button type="submit" class="btn btn-danger">Delete</button>
-                                    </form>
-                                </div>
-                            </dialog>
-                        <?php else: ?>
-                            <div class="row">
-                                <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo (int) $project['id']; ?>">Tasks</a>
-                                <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $project['id']; ?>">Team</a>
-                            </div>
+    <div class="card-grid">
+        <?php foreach ($projects as $project): ?>
+            <article class="card">
+                <div class="card-head">
+                    <span class="avatar avatar-lg" aria-hidden="true"><?php echo e(initials($project['title'])); ?></span>
+                    <div class="card-title">
+                        <h2><?php echo e($project['title']); ?></h2>
+                        <p class="muted-text">
+                            <?php echo e($project['manager_name'] ?? 'No manager'); ?> &middot; manager
+                        </p>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="card-meta">
+                        <span><?php echo e($project['task_label']); ?></span>
+                        <span><?php echo (int) $project['done_total']; ?> done</span>
+                        <?php if ((int) $project['overdue_total'] > 0): ?>
+                            <span class="is-overdue"><?php echo (int) $project['overdue_total']; ?> overdue</span>
                         <?php endif; ?>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-        </tbody>
-    </table>
+                    </div>
+
+                    <?php if ((int) $project['task_total'] > 0): ?>
+                        <progress class="progress" max="<?php echo (int) $project['task_total']; ?>" value="<?php echo (int) $project['done_total']; ?>">
+                            <?php echo (int) $project['done_total']; ?> of <?php echo (int) $project['task_total']; ?> done
+                        </progress>
+                    <?php endif; ?>
+                </div>
+
+                <div class="card-members">
+                    <?php if (empty($project['members'])): ?>
+                        <span class="muted-text">No members yet</span>
+                    <?php else: ?>
+                        <?php foreach (array_slice($project['members'], 0, 3) as $member_name): ?>
+                            <span class="avatar" aria-hidden="true"><?php echo e(initials($member_name)); ?></span>
+                        <?php endforeach; ?>
+                        <?php if (count($project['members']) > 3): ?>
+                            <span class="avatar" aria-hidden="true">+<?php echo count($project['members']) - 3; ?></span>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                </div>
+
+                <div class="card-actions">
+                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo (int) $project['id']; ?>">Tasks</a>
+                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $project['id']; ?>">Team</a>
+                    <?php if ($is_admin): ?>
+                        <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/edit.php?id=<?php echo (int) $project['id']; ?>">Edit</a>
+                        <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/delete.php" onsubmit="return confirm('Delete this project? Its tasks, comments, submissions, and uploaded files will also be deleted.');">
+                            <?php echo csrfField(); ?>
+                            <input type="hidden" name="id" value="<?php echo (int) $project['id']; ?>">
+                            <button type="submit" class="btn btn-danger">Delete</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            </article>
+        <?php endforeach; ?>
+    </div>
 <?php endif; ?>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

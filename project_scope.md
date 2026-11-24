@@ -149,7 +149,7 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 
 ### 4.3 Projects and project team
 
-- Admin: full CRUD, list with search-by-title (GET). Manager: list of projects they manage. Members do not see the projects list, but they can open the Team page for projects they are assigned to. They reach it from the dashboard's **My teams** list, from a task on their task list, or from a task's detail page.
+- Admin: full CRUD, list with search-by-title (GET), shown as project cards (manager, member avatars, task progress, overdue count). Manager: list of projects they manage. Members do not see the projects list, but they can open the Team page for projects they are assigned to. They reach it from the dashboard's **My teams** list, from a task on their task list, or from a task's detail page.
 - Create/edit: title required (max 150), description max 1000, exactly one manager (user with role `manager`), and members (checkboxes, users with role `member`). Saved in one transaction.
 - A user may appear once per project. Adding a second manager is rejected.
 - Team page (`team.php`): shows each member with their position. The project's manager creates, renames, and deletes position titles for their own project and assigns each member's position. The admin views the team and positions read-only. Members assigned to the project can also view this page in read-only mode to see who their manager and teammates are. The manager cannot add or remove members.

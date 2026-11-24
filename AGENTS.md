@@ -138,7 +138,9 @@ and submit files. Eight related tables.
   `avatar-lg`, `topbar`, `breadcrumb`, `role-chip`, `role-chip-*`,
   `page-head`, `page-actions`, `toolbar`, `tiles`, `tile`, `tile-*`,
   `panel`, `panel-head`, `panel-body`, `review-line`, `stat-row`, `stat`,
-  `detail-grid`, `detail-col`, `detail-list`, `muted-text`, `btn`,
+  `detail-grid`, `detail-col`, `detail-list`, `muted-text`, `card-grid`,
+  `card`, `card-head`, `card-title`, `card-meta`, `card-members`,
+  `card-actions`, `progress`, `btn`,
   `btn-primary`, `btn-danger`, `field`, `field.has-error`, `error`, `table`,
   `badge-*`, `alert-*`, `empty`, `is-overdue`, plus the modal classes already
   in `style.css`.

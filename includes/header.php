@@ -4,7 +4,7 @@ require_once BASE_PATH . '/includes/auth.php';
 
 $page_title = $page_title ?? 'Task Flow';
 $is_auth_page = in_array($page_title, ['Log in', 'Register'], true);
-$has_action_dialogs = in_array($page_title, ['Tasks', 'Projects', 'Users'], true);
+$has_action_dialogs = in_array($page_title, ['Tasks', 'Users'], true);
 
 $current_role = $_SESSION['role'] ?? '';
 $current_name = $_SESSION['name'] ?? '';
