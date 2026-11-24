@@ -14,13 +14,21 @@ if ($project_id === false) {
 
 $project_id = (int) $project_id;
 
-requireProjectAccess(
+// The admin may look at this page; only the project's manager changes positions.
+$access = requireProjectAccess(
     $project_id,
     ['admin', 'manager'],
     '/pages/projects/index.php?msg=notfound'
 );
+$can_manage_positions = $access === 'manager';
 
 $errors = [];
+$action = '';
+$new_title = '';
+$new_level = '';
+$rename_title = '';
+$rename_level = '';
+$error_position_id = 0;
 $error_user_id = 0;
 $submitted_position_id = null;
 $project = null;
@@ -29,52 +37,60 @@ $team_members = [];
 $db_error = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = sanitize($_POST['action'] ?? '');
+
     if (!verifyCsrf()) {
         $errors['general'] = 'Your session expired. Please refresh and try again.';
+    } elseif (!$can_manage_positions) {
+        // The admin is read-only here; a role sent by the browser is never trusted.
+        $errors['general'] = "You don't have access to that action.";
     } else {
-        $user_id = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        $error_user_id = $user_id === false ? 0 : (int) $user_id;
-        $raw_position_value = $_POST['position_id'] ?? '';
-        $raw_position_id = is_scalar($raw_position_value) ? trim((string) $raw_position_value) : 'invalid';
-        $position_id = null;
-
-        if ($raw_position_id !== '') {
-            $validated_position_id = filter_var(
-                $raw_position_id,
-                FILTER_VALIDATE_INT,
-                ['options' => ['min_range' => 1]]
-            );
-
-            if ($validated_position_id === false) {
-                $errors['position_id'] = 'Choose a valid position.';
-            } else {
-                $position_id = (int) $validated_position_id;
-                $submitted_position_id = $position_id;
-            }
-        }
-
-        if ($error_user_id <= 0) {
-            $errors['general'] = 'Member not found.';
-        }
-
-        if (empty($errors)) {
-            try {
-                $pdo->beginTransaction();
-
-                $stmt = $pdo->prepare(
-                    "SELECT user_id FROM project_members
-                     WHERE project_id = ? AND user_id = ? AND project_role = 'member'
-                     FOR UPDATE"
+        try {
+            if ($action === 'assign_position') {
+                $user_filter = filter_var(
+                    $_POST['user_id'] ?? null,
+                    FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 1]]
                 );
-                $stmt->execute([$project_id, $error_user_id]);
+                $error_user_id = $user_filter === false ? 0 : (int) $user_filter;
+                $raw_position_value = $_POST['position_id'] ?? '';
+                $raw_position_id = is_scalar($raw_position_value) ? trim((string) $raw_position_value) : 'invalid';
+                $position_id = null;
 
-                if (!$stmt->fetch()) {
+                if ($raw_position_id !== '') {
+                    $position_filter = filter_var(
+                        $raw_position_id,
+                        FILTER_VALIDATE_INT,
+                        ['options' => ['min_range' => 1]]
+                    );
+
+                    if ($position_filter === false) {
+                        $errors['position_id'] = 'Choose a valid position.';
+                    } else {
+                        $position_id = (int) $position_filter;
+                        $submitted_position_id = $position_id;
+                    }
+                }
+
+                if ($error_user_id <= 0) {
                     $errors['general'] = 'Member not found.';
+                } elseif (empty($errors)) {
+                    // Only a member of this project can receive a position.
+                    $stmt = $pdo->prepare(
+                        "SELECT user_id FROM project_members
+                         WHERE project_id = ? AND user_id = ? AND project_role = 'member'"
+                    );
+                    $stmt->execute([$project_id, $error_user_id]);
+
+                    if (!$stmt->fetch()) {
+                        $errors['general'] = 'Member not found.';
+                    }
                 }
 
                 if ($position_id !== null && empty($errors)) {
-                    $stmt = $pdo->prepare('SELECT id FROM positions WHERE id = ?');
-                    $stmt->execute([$position_id]);
+                    // A position from another project must never reach this member.
+                    $stmt = $pdo->prepare('SELECT id FROM positions WHERE id = ? AND project_id = ?');
+                    $stmt->execute([$position_id, $project_id]);
 
                     if (!$stmt->fetch()) {
                         $errors['position_id'] = 'Choose a valid position.';
@@ -87,21 +103,74 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                          WHERE project_id = ? AND user_id = ? AND project_role = 'member'"
                     );
                     $stmt->execute([$position_id, $project_id, $error_user_id]);
-                    $pdo->commit();
 
-                    header('Location: ' . BASE_URL . '/pages/projects/team.php?id=' . $project_id . '&msg=updated');
+                    header('Location: ' . BASE_URL . '/pages/projects/team.php?id=' . $project_id . '&msg=position_assigned');
                     exit;
                 }
+            } elseif ($action === 'create_position' || $action === 'rename_position') {
+                $position_id = 0;
 
-                $pdo->rollBack();
-            } catch (PDOException $e) {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
+                if ($action === 'rename_position') {
+                    $position_filter = filter_var(
+                        $_POST['position_id'] ?? null,
+                        FILTER_VALIDATE_INT,
+                        ['options' => ['min_range' => 1]]
+                    );
+                    $position_id = $position_filter === false ? 0 : (int) $position_filter;
                 }
 
-                logError($e->getMessage());
-                $errors['general'] = 'Something went wrong. Please try again.';
+                if ($action === 'rename_position' && $position_id <= 0) {
+                    $errors['general'] = 'Position not found.';
+                } else {
+                    $saved = savePosition($pdo, $project_id, $position_id, $_POST);
+                    $errors = $saved['errors'];
+
+                    if ($action === 'create_position') {
+                        $new_title = $saved['title'];
+                        $new_level = $saved['level'] > 0 ? (string) $saved['level'] : '';
+                    } else {
+                        $error_position_id = $position_id;
+                        $rename_title = $saved['title'];
+                        $rename_level = $saved['level'] > 0 ? (string) $saved['level'] : '';
+                    }
+
+                    if (empty($errors)) {
+                        $saved_code = $position_id > 0 ? 'position_renamed' : 'position_created';
+                        header('Location: ' . BASE_URL . '/pages/projects/team.php?id=' . $project_id . '&msg=' . $saved_code);
+                        exit;
+                    }
+                }
+            } elseif ($action === 'delete_position') {
+                $position_filter = filter_var(
+                    $_POST['position_id'] ?? null,
+                    FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 1]]
+                );
+                $position_id = $position_filter === false ? 0 : (int) $position_filter;
+
+                if ($position_id <= 0) {
+                    $errors['general'] = 'Position not found.';
+                } else {
+                    $stmt = $pdo->prepare('SELECT id FROM positions WHERE id = ? AND project_id = ?');
+                    $stmt->execute([$position_id, $project_id]);
+
+                    if (!$stmt->fetch()) {
+                        $errors['general'] = 'Position not found.';
+                    } else {
+                        // Members keep their place; the label becomes NULL through the foreign key.
+                        $stmt = $pdo->prepare('DELETE FROM positions WHERE id = ? AND project_id = ?');
+                        $stmt->execute([$position_id, $project_id]);
+
+                        header('Location: ' . BASE_URL . '/pages/projects/team.php?id=' . $project_id . '&msg=position_deleted');
+                        exit;
+                    }
+                }
+            } else {
+                $errors['general'] = 'You cannot perform that action.';
             }
+        } catch (PDOException $e) {
+            logError($e->getMessage());
+            $errors['general'] = 'Something went wrong. Please try again.';
         }
     }
 }
@@ -116,13 +185,23 @@ try {
         exit;
     }
 
-    $positions = $pdo->query('SELECT id, title, level FROM positions ORDER BY level, title')->fetchAll();
+    // Positions belong to this project only, so another project's titles never appear here.
+    $stmt = $pdo->prepare(
+        'SELECT p.id, p.title, p.level, COUNT(pm.user_id) AS member_count
+         FROM positions p
+         LEFT JOIN project_members pm ON pm.position_id = p.id AND pm.project_id = p.project_id
+         WHERE p.project_id = ?
+         GROUP BY p.id, p.title, p.level
+         ORDER BY p.level ASC, p.title ASC'
+    );
+    $stmt->execute([$project_id]);
+    $positions = $stmt->fetchAll();
 
     $stmt = $pdo->prepare(
         "SELECT u.id, u.name, pm.project_role, pm.position_id, p.title AS position_title
          FROM project_members pm
          JOIN users u ON u.id = pm.user_id
-         LEFT JOIN positions p ON p.id = pm.position_id
+         LEFT JOIN positions p ON p.id = pm.position_id AND p.project_id = pm.project_id
          WHERE pm.project_id = ?
          ORDER BY pm.project_role, u.name"
     );
@@ -133,7 +212,15 @@ try {
     $db_error = 'Something went wrong. Please try again.';
 }
 
-$notice = ($_GET['msg'] ?? '') === 'updated' ? 'Member position updated.' : '';
+$notices = [
+    'position_assigned' => 'Member position updated.',
+    'position_created' => 'Position added.',
+    'position_renamed' => 'Position renamed.',
+    'position_deleted' => 'Position deleted.',
+];
+
+$notice = $notices[sanitize($_GET['msg'] ?? '')] ?? '';
+
 $page_title = 'Project team';
 require_once BASE_PATH . '/includes/header.php';
 ?>
@@ -158,13 +245,10 @@ require_once BASE_PATH . '/includes/header.php';
     <div class="alert-error"><?php echo e($db_error); ?></div>
 <?php endif; ?>
 
-<?php if (empty($positions) && $db_error === ''): ?>
-    <div class="alert-info">No position titles are available. Ask an admin to add one.</div>
-<?php endif; ?>
-
 <?php if ($db_error === '' && empty($team_members)): ?>
     <p class="empty">No team members found.</p>
 <?php elseif ($db_error === ''): ?>
+    <h2>Team</h2>
     <table class="table">
         <thead>
             <tr>
@@ -179,13 +263,14 @@ require_once BASE_PATH . '/includes/header.php';
                     <td><?php echo e($team_member['name']); ?></td>
                     <td><?php echo e(ucfirst($team_member['project_role'])); ?></td>
                     <td>
-                        <?php if ($team_member['project_role'] === 'member'): ?>
+                        <?php if ($team_member['project_role'] === 'member' && $can_manage_positions): ?>
                             <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
                                 <?php echo csrfField(); ?>
+                                <input type="hidden" name="action" value="assign_position">
                                 <input type="hidden" name="user_id" value="<?php echo (int) $team_member['id']; ?>">
                                 <div class="field<?php echo isset($errors['position_id']) && $error_user_id === (int) $team_member['id'] ? ' has-error' : ''; ?>">
-                                    <label for="position-<?php echo (int) $team_member['id']; ?>">Position for <?php echo e($team_member['name']); ?></label>
-                                    <select id="position-<?php echo (int) $team_member['id']; ?>" name="position_id">
+                                    <label for="position-for-<?php echo (int) $team_member['id']; ?>">Position for <?php echo e($team_member['name']); ?></label>
+                                    <select id="position-for-<?php echo (int) $team_member['id']; ?>" name="position_id">
                                         <option value="">No position</option>
                                         <?php foreach ($positions as $position): ?>
                                             <?php
@@ -212,6 +297,106 @@ require_once BASE_PATH . '/includes/header.php';
             <?php endforeach; ?>
         </tbody>
     </table>
+<?php endif; ?>
+
+<h2>Positions</h2>
+<p>Positions are labels for this project only. They never change anyone's permissions.</p>
+
+<?php if (!$can_manage_positions): ?>
+    <p>Only this project's manager can add, rename, or delete positions.</p>
+<?php endif; ?>
+
+<?php if ($db_error === '' && empty($positions)): ?>
+    <p class="empty">This project has no position titles yet.</p>
+<?php elseif ($db_error === ''): ?>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Position</th>
+                <th>Members</th>
+                <?php if ($can_manage_positions): ?>
+                    <th>Actions</th>
+                <?php endif; ?>
+            </tr>
+        </thead>
+        <tbody>
+            <?php foreach ($positions as $position): ?>
+                <?php
+                $is_editing = $action === 'rename_position' && $error_position_id === (int) $position['id'];
+                $edit_title = $is_editing ? $rename_title : $position['title'];
+                $edit_level = $is_editing ? $rename_level : (string) (int) $position['level'];
+                ?>
+                <tr>
+                    <td>
+                        <?php if ($can_manage_positions): ?>
+                            <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
+                                <?php echo csrfField(); ?>
+                                <input type="hidden" name="action" value="rename_position">
+                                <input type="hidden" name="position_id" value="<?php echo (int) $position['id']; ?>">
+                                <div class="row">
+                                    <div class="field<?php echo $is_editing && isset($errors['title']) ? ' has-error' : ''; ?>">
+                                        <label for="position-title-<?php echo (int) $position['id']; ?>">Title</label>
+                                        <input type="text" id="position-title-<?php echo (int) $position['id']; ?>" name="title" maxlength="100" value="<?php echo e($edit_title); ?>" required>
+                                        <?php if ($is_editing && isset($errors['title'])): ?>
+                                            <span class="error"><?php echo e($errors['title']); ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="field<?php echo $is_editing && isset($errors['level']) ? ' has-error' : ''; ?>">
+                                        <label for="position-level-<?php echo (int) $position['id']; ?>">Level</label>
+                                        <input type="number" id="position-level-<?php echo (int) $position['id']; ?>" name="level" min="1" max="9" value="<?php echo e($edit_level); ?>" required>
+                                        <?php if ($is_editing && isset($errors['level'])): ?>
+                                            <span class="error"><?php echo e($errors['level']); ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <button type="submit" class="btn btn-primary">Save</button>
+                                </div>
+                            </form>
+                        <?php else: ?>
+                            <?php echo e($position['title']); ?> <span>&middot; level <?php echo (int) $position['level']; ?></span>
+                        <?php endif; ?>
+                    </td>
+                    <td><?php echo (int) $position['member_count']; ?></td>
+                    <?php if ($can_manage_positions): ?>
+                        <td>
+                            <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>" onsubmit="return confirm('Delete this position? Members holding it lose the label.');">
+                                <?php echo csrfField(); ?>
+                                <input type="hidden" name="action" value="delete_position">
+                                <input type="hidden" name="position_id" value="<?php echo (int) $position['id']; ?>">
+                                <button type="submit" class="btn btn-danger">Delete</button>
+                            </form>
+                        </td>
+                    <?php endif; ?>
+                </tr>
+            <?php endforeach; ?>
+        </tbody>
+    </table>
+<?php endif; ?>
+
+<?php if ($can_manage_positions): ?>
+    <h2>Add position</h2>
+
+    <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
+        <?php echo csrfField(); ?>
+        <input type="hidden" name="action" value="create_position">
+
+        <div class="field<?php echo $action === 'create_position' && isset($errors['title']) ? ' has-error' : ''; ?>">
+            <label for="new-position-title">Title</label>
+            <input type="text" id="new-position-title" name="title" maxlength="100" value="<?php echo e($new_title); ?>" required>
+            <?php if ($action === 'create_position' && isset($errors['title'])): ?>
+                <span class="error"><?php echo e($errors['title']); ?></span>
+            <?php endif; ?>
+        </div>
+
+        <div class="field<?php echo $action === 'create_position' && isset($errors['level']) ? ' has-error' : ''; ?>">
+            <label for="new-position-level">Level (1 = highest rank)</label>
+            <input type="number" id="new-position-level" name="level" min="1" max="9" value="<?php echo e($new_level); ?>" required>
+            <?php if ($action === 'create_position' && isset($errors['level'])): ?>
+                <span class="error"><?php echo e($errors['level']); ?></span>
+            <?php endif; ?>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Add position</button>
+    </form>
 <?php endif; ?>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

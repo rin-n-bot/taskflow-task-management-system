@@ -33,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors['general'] = 'Invalid role.';
         } else {
             // A user who belongs to a project cannot have their role changed.
-            $member_stmt = $pdo->prepare('SELECT id FROM project_members WHERE user_id = ? LIMIT 1');
+            $member_stmt = $pdo->prepare('SELECT user_id FROM project_members WHERE user_id = ? LIMIT 1');
             $member_stmt->execute([$target_id]);
             if ($member_stmt->fetch() !== false) {
                 $errors['general'] = 'Cannot change the role of a user who belongs to a project.';

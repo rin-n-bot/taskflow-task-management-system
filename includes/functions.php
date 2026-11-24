@@ -215,6 +215,73 @@ function getProjectTeam($pdo, $project_id)
     return $team;
 }
 
+// Create a position for a project, or rename one that belongs to it.
+// Returns field errors plus the values to show again in the form.
+function savePosition($pdo, $project_id, $position_id, $data)
+{
+    $errors = [];
+    $title = sanitize($data['title'] ?? '');
+    $level = filter_var(
+        sanitize($data['level'] ?? ''),
+        FILTER_VALIDATE_INT,
+        ['options' => ['min_range' => 1, 'max_range' => 9]]
+    );
+    $position_id = (int) $position_id;
+    $project_id = (int) $project_id;
+
+    if ($title === '') {
+        $errors['title'] = 'Title is required.';
+    } elseif (mb_strlen($title) > 100) {
+        $errors['title'] = 'Title must be 100 characters or fewer.';
+    }
+
+    if ($level === false) {
+        $errors['level'] = 'Level must be a whole number from 1 to 9.';
+    }
+
+    // A rename may only touch a position that belongs to this project.
+    if ($position_id > 0) {
+        $stmt = $pdo->prepare('SELECT id FROM positions WHERE id = ? AND project_id = ?');
+        $stmt->execute([$position_id, $project_id]);
+
+        if (!$stmt->fetch()) {
+            $errors['general'] = 'Position not found.';
+        }
+    }
+
+    if (empty($errors)) {
+        // Titles are unique per project only, so two projects may share a title.
+        $stmt = $pdo->prepare(
+            'SELECT id FROM positions WHERE project_id = ? AND title = ? AND id <> ?'
+        );
+        $stmt->execute([$project_id, $title, $position_id]);
+
+        if ($stmt->fetch()) {
+            $errors['title'] = 'This project already has a position with that title.';
+        }
+    }
+
+    if (empty($errors)) {
+        if ($position_id > 0) {
+            $stmt = $pdo->prepare(
+                'UPDATE positions SET title = ?, level = ? WHERE id = ? AND project_id = ?'
+            );
+            $stmt->execute([$title, (int) $level, $position_id, $project_id]);
+        } else {
+            $stmt = $pdo->prepare(
+                'INSERT INTO positions (project_id, title, level) VALUES (?, ?, ?)'
+            );
+            $stmt->execute([$project_id, $title, (int) $level]);
+        }
+    }
+
+    return [
+        'errors' => $errors,
+        'title' => $title,
+        'level' => $level === false ? 0 : (int) $level,
+    ];
+}
+
 // Allowed task statuses with their display labels.
 function taskStatuses()
 {

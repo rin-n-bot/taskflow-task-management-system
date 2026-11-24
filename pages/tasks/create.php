@@ -51,8 +51,6 @@ try {
         $project_names[$project_key] = $project['title'];
     }
 
-    $positions = $pdo->query('SELECT id, title, level FROM positions ORDER BY level, title')->fetchAll();
-
     $raw_project_id = $_GET['project_id'] ?? null;
     $project_filter = filter_var(
         $raw_project_id,
@@ -121,14 +119,6 @@ try {
             );
         }
 
-        if ($position_filter !== null && $position_filter > 0) {
-            $position_ids = array_map('intval', array_column($positions, 'id'));
-
-            if (!in_array($position_filter, $position_ids, true)) {
-                $position_filter = null;
-            }
-        }
-
         if (empty($errors)) {
             $pdo->beginTransaction();
 
@@ -163,6 +153,21 @@ try {
             ['admin', 'manager'],
             '/pages/tasks/index.php?msg=notfound'
         );
+
+        // The filter lists this project's positions only, never another project's.
+        $stmt = $pdo->prepare(
+            'SELECT id, title, level FROM positions WHERE project_id = ? ORDER BY level, title'
+        );
+        $stmt->execute([$project_id]);
+        $positions = $stmt->fetchAll();
+
+        if ($position_filter !== null && $position_filter > 0) {
+            $position_ids = array_map('intval', array_column($positions, 'id'));
+
+            if (!in_array($position_filter, $position_ids, true)) {
+                $position_filter = null;
+            }
+        }
 
         $sql = "SELECT u.id, u.name, pm.position_id, p.title AS position_title
                 FROM project_members pm
