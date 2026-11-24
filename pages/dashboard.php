@@ -97,46 +97,83 @@ $page_title = 'Dashboard';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
-<h1>Dashboard</h1>
+<div class="page-head">
+    <div>
+        <h1>Dashboard</h1>
+        <p>Welcome back, <?php echo e($user_name); ?>. Here is where your work stands.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">All tasks</a>
+    </div>
+</div>
 
 <?php if ($notice !== ''): ?>
     <div class="alert-error"><?php echo e($notice); ?></div>
 <?php endif; ?>
 
-<p>Welcome, <?php echo e($user_name); ?>. Here is your task summary.</p>
-
 <?php if ($dashboard_error !== ''): ?>
     <div class="alert-error"><?php echo e($dashboard_error); ?></div>
 <?php else: ?>
-    <section aria-labelledby="task-summary-heading">
-        <h2 id="task-summary-heading">Tasks</h2>
-        <div class="row">
+    <section aria-label="Task summary">
+        <div class="tiles">
             <?php foreach (taskStatuses() as $status_key => $status_label): ?>
-                <section aria-label="<?php echo e($status_label); ?> tasks">
-                    <h3><?php echo e($status_label); ?></h3>
-                    <p><strong><?php echo (int) $task_counts[$status_key]; ?></strong></p>
-                </section>
+                <article class="tile tile-<?php echo e(str_replace('_', '-', $status_key)); ?>">
+                    <span class="tile-label"><?php echo e($status_label); ?></span>
+                    <span class="tile-value"><?php echo (int) $task_counts[$status_key]; ?></span>
+                </article>
             <?php endforeach; ?>
-            <section aria-label="Overdue tasks">
-                <h3>Overdue</h3>
-                <p class="is-overdue"><strong><?php echo (int) $task_counts['overdue']; ?></strong></p>
-            </section>
+            <article class="tile tile-overdue">
+                <span class="tile-label">Overdue</span>
+                <span class="tile-value"><?php echo (int) $task_counts['overdue']; ?></span>
+            </article>
         </div>
-
-        <?php if ($is_admin || $is_manager): ?>
-            <p>
-                <strong>Awaiting review:</strong> <?php echo (int) $task_counts['in_review']; ?>
-                &middot;
-                <a href="<?php echo BASE_URL; ?>/pages/tasks/index.php?status=in_review">Open the review list</a>
-            </p>
-        <?php endif; ?>
     </section>
 
+    <?php if ($is_admin || $is_manager): ?>
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Awaiting review</h2>
+                <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?status=in_review">Open review list</a>
+            </div>
+            <div class="panel-body">
+                <div class="review-line">
+                    <strong class="tile-value"><?php echo (int) $task_counts['in_review']; ?></strong>
+                    <p>Submitted work waiting for a manager decision.</p>
+                </div>
+            </div>
+        </section>
+    <?php endif; ?>
+
+    <?php if ($is_admin): ?>
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Workspace</h2>
+                <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/index.php">Open projects</a>
+            </div>
+            <div class="panel-body">
+                <div class="stat-row">
+                    <div class="stat">
+                        <span class="tile-label">Projects</span>
+                        <span class="tile-value"><?php echo (int) $project_count; ?></span>
+                    </div>
+                    <div class="stat">
+                        <span class="tile-label">Members</span>
+                        <span class="tile-value"><?php echo (int) $member_count; ?></span>
+                    </div>
+                </div>
+            </div>
+        </section>
+    <?php endif; ?>
+
     <?php if (!$is_admin && !$is_manager): ?>
-        <section aria-labelledby="my-teams-heading">
-            <h2 id="my-teams-heading">My teams</h2>
+        <section class="panel">
+            <div class="panel-head">
+                <h2>My teams</h2>
+            </div>
             <?php if (empty($my_teams)): ?>
-                <p class="empty">You are not in a project yet. An admin adds members to a project.</p>
+                <div class="panel-body">
+                    <p class="empty">You are not in a project yet. An admin adds members to a project.</p>
+                </div>
             <?php else: ?>
                 <table class="table">
                     <thead>
@@ -151,7 +188,12 @@ require_once BASE_PATH . '/includes/header.php';
                         <?php foreach ($my_teams as $my_team): ?>
                             <tr>
                                 <td><?php echo e($my_team['title']); ?></td>
-                                <td><?php echo e($my_team['manager_name'] ?? ''); ?></td>
+                                <td>
+                                    <span class="row">
+                                        <span class="avatar" aria-hidden="true"><?php echo e(initials($my_team['manager_name'])); ?></span>
+                                        <span><?php echo e($my_team['manager_name'] ?? ''); ?></span>
+                                    </span>
+                                </td>
                                 <td><?php echo $my_team['position_title'] === null ? '&mdash;' : e($my_team['position_title']); ?></td>
                                 <td>
                                     <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $my_team['id']; ?>">View team</a>
@@ -163,24 +205,6 @@ require_once BASE_PATH . '/includes/header.php';
             <?php endif; ?>
         </section>
     <?php endif; ?>
-
-    <?php if ($is_admin): ?>
-        <section aria-labelledby="team-summary-heading">
-            <h2 id="team-summary-heading">Team</h2>
-            <div class="row">
-                <section aria-label="Projects">
-                    <h3>Projects</h3>
-                    <p><strong><?php echo $project_count; ?></strong></p>
-                </section>
-                <section aria-label="Members">
-                    <h3>Members</h3>
-                    <p><strong><?php echo $member_count; ?></strong></p>
-                </section>
-            </div>
-        </section>
-    <?php endif; ?>
-
-    <p><a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">View tasks</a></p>
 <?php endif; ?>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

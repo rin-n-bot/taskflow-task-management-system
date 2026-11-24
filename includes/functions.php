@@ -16,6 +16,15 @@ function e($value)
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
 
+// First letters of a person's name, used for the round avatar bubbles.
+function initials($name)
+{
+    $parts = preg_split('/\s+/', trim((string) $name));
+    $letters = strtoupper(substr($parts[0] ?? '', 0, 1) . substr($parts[1] ?? '', 0, 1));
+
+    return $letters === '' ? '?' : $letters;
+}
+
 // Hidden CSRF token input for POST forms.
 function csrfField()
 {

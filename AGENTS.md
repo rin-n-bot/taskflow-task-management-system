@@ -126,11 +126,25 @@ and submit files. Eight related tables.
 - On error: show messages near the field + keep entered values (sticky).
 
 ## UI standards
+- Design direction: a Wrike-like work management product — signal green
+  (`#00E05C`) on deep navy (`#142034`), white surfaces, dense rows, a left
+  sidebar, a breadcrumb top bar, and pastel status tints. Not a generic
+  dashboard template.
 - Use only classes in `assets/css/style.css`: `container`, `row`, `stack`,
-  `layout`, `sidebar`, `content`, `btn`, `btn-primary`, `btn-danger`, `field`,
-  `field.has-error`, `error`, `table`, `badge-*`, `alert-*`, `empty`,
-  `is-overdue`, plus the modal classes already in `style.css`.
-- Status badges cover `todo`, `in_progress`, `in_review`, `done`.
+  `layout`, `sidebar`, `content`, `brand`, `brand-mark`, `nav`, `nav-label`,
+  `nav-item`, `nav-icon`, `sidebar-cta`, `sidebar-user`, `avatar`,
+  `avatar-lg`, `topbar`, `breadcrumb`, `role-chip`, `role-chip-*`,
+  `page-head`, `page-actions`, `toolbar`, `tiles`, `tile`, `tile-*`,
+  `panel`, `panel-head`, `panel-body`, `review-line`, `stat-row`, `stat`,
+  `detail-grid`, `detail-col`, `detail-list`, `muted-text`, `btn`,
+  `btn-primary`, `btn-danger`, `field`, `field.has-error`, `error`, `table`,
+  `badge-*`, `alert-*`, `empty`, `is-overdue`, plus the modal classes already
+  in `style.css`.
+- Page order for the visual shell: page head (title, one-line subtitle,
+  actions), then alerts, then content in panels or tiles.
+- Status badges cover `todo`, `in_progress`, `in_review`, `done`, and each
+  gets its own tint.
+- Icons are inline SVG in `includes/header.php`. No icon library.
 - Shared navigation uses the left sidebar; it moves above the main content on
   small screens. Login and registration screens use a split layout without the
   sidebar and link to the other auth action beside the form.

@@ -227,16 +227,19 @@ $page_title = 'Project team';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
-<h1>Project team</h1>
-<p>Project: <?php echo e($project['title'] ?? ''); ?></p>
-
-<div class="row">
-    <?php if ($access === 'member'): ?>
-        <a class="btn" href="<?php echo BASE_URL; ?>/pages/dashboard.php">Back to dashboard</a>
-    <?php else: ?>
-        <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/index.php">Back to projects</a>
-    <?php endif; ?>
-    <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo $project_id; ?>">View project tasks</a>
+<div class="page-head">
+    <div>
+        <h1><?php echo e($project['title'] ?? 'Project team'); ?></h1>
+        <p>Who is on this project, and what each person does.</p>
+    </div>
+    <div class="page-actions">
+        <?php if ($access === 'member'): ?>
+            <a class="btn" href="<?php echo BASE_URL; ?>/pages/dashboard.php">Back to dashboard</a>
+        <?php else: ?>
+            <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/index.php">Back to projects</a>
+        <?php endif; ?>
+        <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo $project_id; ?>">Project tasks</a>
+    </div>
 </div>
 
 <?php if ($notice !== ''): ?>
@@ -266,7 +269,12 @@ require_once BASE_PATH . '/includes/header.php';
         <tbody>
             <?php foreach ($team_members as $team_member): ?>
                 <tr>
-                    <td><?php echo e($team_member['name']); ?></td>
+                    <td>
+                        <span class="row">
+                            <span class="avatar" aria-hidden="true"><?php echo e(initials($team_member['name'])); ?></span>
+                            <span><?php echo e($team_member['name']); ?></span>
+                        </span>
+                    </td>
                     <td><?php echo e(ucfirst($team_member['project_role'])); ?></td>
                     <td>
                         <?php if ($team_member['project_role'] === 'member' && $can_manage_positions): ?>

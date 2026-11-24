@@ -213,7 +213,7 @@ require_once BASE_PATH . '/includes/header.php';
 <?php if (empty($projects)): ?>
     <p class="empty">There are no projects you can add tasks to yet.</p>
 <?php else: ?>
-    <form method="get" action="<?php echo BASE_URL; ?>/pages/tasks/create.php" class="row">
+    <form method="get" action="<?php echo BASE_URL; ?>/pages/tasks/create.php" class="toolbar">
         <div class="field">
             <label for="project_id">Project</label>
             <select id="project_id" name="project_id">

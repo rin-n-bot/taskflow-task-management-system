@@ -72,7 +72,17 @@ $page_title = 'Projects';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
-<h1>Projects</h1>
+<div class="page-head">
+    <div>
+        <h1>Projects</h1>
+        <p>Every project with its manager and members.</p>
+    </div>
+    <div class="page-actions">
+        <?php if ($is_admin): ?>
+            <a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/projects/create.php">New project</a>
+        <?php endif; ?>
+    </div>
+</div>
 
 <?php if ($notice !== ''): ?>
     <div class="alert-success"><?php echo e($notice); ?></div>
@@ -86,13 +96,7 @@ require_once BASE_PATH . '/includes/header.php';
     <div class="alert-error"><?php echo e($db_error); ?></div>
 <?php endif; ?>
 
-<?php if ($is_admin): ?>
-    <div class="row">
-        <a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/projects/create.php">New project</a>
-    </div>
-<?php endif; ?>
-
-<form method="get" action="<?php echo BASE_URL; ?>/pages/projects/index.php" class="row">
+<form method="get" action="<?php echo BASE_URL; ?>/pages/projects/index.php" class="toolbar">
     <div class="field">
         <label for="q">Search by title</label>
         <input type="text" id="q" name="q" value="<?php echo e($search); ?>">
@@ -119,8 +123,18 @@ require_once BASE_PATH . '/includes/header.php';
         <tbody>
             <?php foreach ($projects as $project): ?>
                 <tr>
-                    <td><?php echo e($project['title']); ?></td>
-                    <td><?php echo e($project['manager_name'] ?? ''); ?></td>
+                    <td>
+                        <span class="row">
+                            <span class="avatar" aria-hidden="true"><?php echo e(initials($project['title'])); ?></span>
+                            <span><?php echo e($project['title']); ?></span>
+                        </span>
+                    </td>
+                    <td>
+                        <span class="row">
+                            <span class="avatar" aria-hidden="true"><?php echo e(initials($project['manager_name'] ?? '')); ?></span>
+                            <span><?php echo e($project['manager_name'] ?? ''); ?></span>
+                        </span>
+                    </td>
                     <td><?php echo $project['member_names'] === null ? '&mdash;' : e($project['member_names']); ?></td>
                     <td><?php echo e(date('M j, Y', strtotime($project['created_at']))); ?></td>
                     <td>

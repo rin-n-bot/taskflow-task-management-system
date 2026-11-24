@@ -241,7 +241,19 @@ $page_title = 'Task details';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
-<h1><?php echo e($task['title']); ?></h1>
+<div class="page-head">
+    <div>
+        <h1><?php echo e($task['title']); ?></h1>
+        <p>
+            <?php echo e($task['project_title']); ?>
+            &middot;
+            Assigned to <?php echo e($task['assignee_name']); ?>
+        </p>
+    </div>
+    <div class="page-actions">
+        <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">Back to tasks</a>
+    </div>
+</div>
 
 <?php if ($notice !== ''): ?>
     <div class="alert-success"><?php echo e($notice); ?></div>
@@ -259,137 +271,166 @@ require_once BASE_PATH . '/includes/header.php';
     <div class="alert-error"><?php echo e($submission_error); ?></div>
 <?php endif; ?>
 
-<div class="row">
-    <span class="badge-<?php echo e($task['priority']); ?>">
-        <?php echo e($priorities[$task['priority']]); ?> priority
-    </span>
-    <span class="badge-<?php echo e(str_replace('_', '-', $task['status'])); ?>">
-        <?php echo e($statuses[$task['status']]); ?>
-    </span>
-</div>
-
-<p><?php echo $task['description'] !== '' ? e($task['description']) : 'No description.'; ?></p>
-
-<table class="table">
-    <tbody>
-        <tr>
-            <th>Project</th>
-            <td>
-                <?php echo e($task['project_title']); ?>
-                &middot;
-                <a href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $task['project_id']; ?>">View team</a>
-            </td>
-        </tr>
-        <tr>
-            <th>Assignee</th>
-            <td><?php echo e($task['assignee_name']); ?></td>
-        </tr>
-        <tr>
-            <th>Due date</th>
-            <td><?php echo e(date('M j, Y', strtotime($task['due_date']))); ?></td>
-        </tr>
-        <tr>
-            <th>Created</th>
-            <td><?php echo e(date('M j, Y', strtotime($task['created_at']))); ?></td>
-        </tr>
-    </tbody>
-</table>
-
-<?php if ($task['status'] === 'todo' && $can_start): ?>
-    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>" class="row">
-        <?php echo csrfField(); ?>
-        <input type="hidden" name="action" value="start">
-        <button type="submit" class="btn btn-primary">Start</button>
-    </form>
-<?php endif; ?>
-
-<?php if ($can_submit): ?>
-    <p><a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/tasks/submit.php?id=<?php echo (int) $task['id']; ?>">Submit work</a></p>
-<?php endif; ?>
-
-<?php if ($task['status'] === 'in_review' && $can_review): ?>
-    <section>
-        <h2>Review submission</h2>
-        <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php">
-            <?php echo csrfField(); ?>
-            <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
-            <input type="hidden" name="action" value="approve">
-            <button type="submit" class="btn btn-primary">Approve</button>
-        </form>
-
-        <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php">
-            <?php echo csrfField(); ?>
-            <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
-            <input type="hidden" name="action" value="return">
-            <div class="field<?php echo isset($review_errors['reason']) ? ' has-error' : ''; ?>">
-                <label for="reason">Reason for returning the work</label>
-                <textarea id="reason" name="reason" maxlength="500"><?php echo e($review_reason); ?></textarea>
-                <?php if (isset($review_errors['reason'])): ?><span class="error"><?php echo e($review_errors['reason']); ?></span><?php endif; ?>
+<div class="detail-grid">
+    <div class="detail-col">
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Overview</h2>
+                <div class="row">
+                    <span class="badge-<?php echo e($task['priority']); ?>">
+                        <?php echo e($priorities[$task['priority']]); ?> priority
+                    </span>
+                    <span class="badge-<?php echo e(str_replace('_', '-', $task['status'])); ?>">
+                        <?php echo e($statuses[$task['status']]); ?>
+                    </span>
+                </div>
             </div>
-            <button type="submit" class="btn">Return to member</button>
-        </form>
-    </section>
-<?php endif; ?>
+            <div class="panel-body">
+                <p><?php echo $task['description'] !== '' ? e($task['description']) : 'No description.'; ?></p>
+            </div>
+        </section>
 
-<section>
-    <h2>Submissions</h2>
-    <?php if (empty($submissions) && $submission_error === ''): ?>
-        <p class="empty">No submissions yet.</p>
-    <?php else: ?>
-        <?php foreach ($submissions as $submission): ?>
-            <article>
-                <h3>Submitted by <?php echo e($submission['submitter_name']); ?></h3>
-                <p><?php echo e(date('M j, Y g:i a', strtotime($submission['submitted_at']))); ?></p>
-                <?php if ($submission['note'] !== null && $submission['note'] !== ''): ?>
-                    <p><?php echo e($submission['note']); ?></p>
-                <?php endif; ?>
-                <ul>
-                    <?php foreach ($submission['files'] as $file): ?>
-                        <li><a href="<?php echo BASE_URL; ?>/pages/tasks/download.php?id=<?php echo (int) $file['id']; ?>"><?php echo e($file['original_name']); ?></a></li>
+        <?php if (($task['status'] === 'todo' && $can_start) || $can_submit || ($task['status'] === 'in_review' && $can_review)): ?>
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>Actions</h2>
+                </div>
+                <div class="panel-body">
+                    <?php if ($task['status'] === 'todo' && $can_start): ?>
+                        <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>" class="row">
+                            <?php echo csrfField(); ?>
+                            <input type="hidden" name="action" value="start">
+                            <button type="submit" class="btn btn-primary">Start working</button>
+                        </form>
+                    <?php endif; ?>
+
+                    <?php if ($can_submit): ?>
+                        <p><a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/tasks/submit.php?id=<?php echo (int) $task['id']; ?>">Submit work for review</a></p>
+                    <?php endif; ?>
+
+                    <?php if ($task['status'] === 'in_review' && $can_review): ?>
+                        <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php">
+                            <?php echo csrfField(); ?>
+                            <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
+                            <input type="hidden" name="action" value="approve">
+                            <button type="submit" class="btn btn-primary">Approve work</button>
+                        </form>
+
+                        <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php">
+                            <?php echo csrfField(); ?>
+                            <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
+                            <input type="hidden" name="action" value="return">
+                            <div class="field<?php echo isset($review_errors['reason']) ? ' has-error' : ''; ?>">
+                                <label for="reason">Reason for returning the work</label>
+                                <textarea id="reason" name="reason" maxlength="500"><?php echo e($review_reason); ?></textarea>
+                                <?php if (isset($review_errors['reason'])): ?><span class="error"><?php echo e($review_errors['reason']); ?></span><?php endif; ?>
+                            </div>
+                            <button type="submit" class="btn">Return to member</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            </section>
+        <?php endif; ?>
+
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Submissions</h2>
+            </div>
+            <div class="panel-body">
+                <?php if (empty($submissions) && $submission_error === ''): ?>
+                    <p class="empty">No submissions yet.</p>
+                <?php else: ?>
+                    <?php foreach ($submissions as $submission): ?>
+                        <article>
+                            <h3><?php echo e($submission['submitter_name']); ?></h3>
+                            <p><?php echo e(date('M j, Y g:i a', strtotime($submission['submitted_at']))); ?></p>
+                            <?php if ($submission['note'] !== null && $submission['note'] !== ''): ?>
+                                <p><?php echo e($submission['note']); ?></p>
+                            <?php endif; ?>
+                            <ul>
+                                <?php foreach ($submission['files'] as $file): ?>
+                                    <li><a href="<?php echo BASE_URL; ?>/pages/tasks/download.php?id=<?php echo (int) $file['id']; ?>"><?php echo e($file['original_name']); ?></a></li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </article>
                     <?php endforeach; ?>
-                </ul>
-            </article>
-        <?php endforeach; ?>
-    <?php endif; ?>
-</section>
+                <?php endif; ?>
+            </div>
+        </section>
 
-<section>
-    <h2>Comments</h2>
-    <?php if (isset($errors['comment_list'])): ?>
-        <div class="alert-error"><?php echo e($errors['comment_list']); ?></div>
-    <?php elseif (empty($comments)): ?>
-        <p class="empty">No comments yet.</p>
-    <?php else: ?>
-        <?php foreach ($comments as $comment): ?>
-            <article>
-                <h3><?php echo e($comment['commenter_name']); ?></h3>
-                <p><?php echo e(date('M j, Y g:i a', strtotime($comment['created_at']))); ?></p>
-                <p><?php echo nl2br(e($comment['body'])); ?></p>
-                <?php if ($comment['can_delete']): ?>
-                    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/comment_delete.php" onsubmit="return confirm('Delete this comment?');">
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Comments</h2>
+            </div>
+            <div class="panel-body">
+                <?php if (isset($errors['comment_list'])): ?>
+                    <div class="alert-error"><?php echo e($errors['comment_list']); ?></div>
+                <?php elseif (empty($comments)): ?>
+                    <p class="empty">No comments yet.</p>
+                <?php else: ?>
+                    <?php foreach ($comments as $comment): ?>
+                        <article>
+                            <div class="row">
+                                <span class="avatar" aria-hidden="true"><?php echo e(initials($comment['commenter_name'])); ?></span>
+                                <h3><?php echo e($comment['commenter_name']); ?></h3>
+                                <span class="muted-text"><?php echo e(date('M j, Y g:i a', strtotime($comment['created_at']))); ?></span>
+                            </div>
+                            <p><?php echo nl2br(e($comment['body'])); ?></p>
+                            <?php if ($comment['can_delete']): ?>
+                                <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/comment_delete.php" onsubmit="return confirm('Delete this comment?');">
+                                    <?php echo csrfField(); ?>
+                                    <input type="hidden" name="id" value="<?php echo (int) $comment['id']; ?>">
+                                    <button type="submit" class="btn btn-danger">Delete</button>
+                                </form>
+                            <?php endif; ?>
+                        </article>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+
+                <?php if ($can_comment): ?>
+                    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">
                         <?php echo csrfField(); ?>
-                        <input type="hidden" name="id" value="<?php echo (int) $comment['id']; ?>">
-                        <button type="submit" class="btn btn-danger">Delete</button>
+                        <input type="hidden" name="action" value="add_comment">
+                        <div class="field<?php echo isset($errors['comment_body']) ? ' has-error' : ''; ?>">
+                            <label for="comment_body">Add a comment</label>
+                            <textarea id="comment_body" name="comment_body" maxlength="1000"><?php echo e($comment_body); ?></textarea>
+                            <?php if (isset($errors['comment_body'])): ?><span class="error"><?php echo e($errors['comment_body']); ?></span><?php endif; ?>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Post comment</button>
                     </form>
                 <?php endif; ?>
-            </article>
-        <?php endforeach; ?>
-    <?php endif; ?>
-
-    <?php if ($can_comment): ?>
-        <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">
-            <?php echo csrfField(); ?>
-            <input type="hidden" name="action" value="add_comment">
-            <div class="field<?php echo isset($errors['comment_body']) ? ' has-error' : ''; ?>">
-                <label for="comment_body">Add a comment</label>
-                <textarea id="comment_body" name="comment_body" maxlength="1000"><?php echo e($comment_body); ?></textarea>
-                <?php if (isset($errors['comment_body'])): ?><span class="error"><?php echo e($errors['comment_body']); ?></span><?php endif; ?>
             </div>
-            <button type="submit" class="btn btn-primary">Post comment</button>
-        </form>
-    <?php endif; ?>
-</section>
+        </section>
+    </div>
 
-<p><a href="<?php echo BASE_URL; ?>/pages/tasks/index.php">Back to tasks</a></p>
+    <aside class="detail-col">
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Details</h2>
+            </div>
+            <div class="panel-body">
+                <dl class="detail-list">
+                    <dt>Project</dt>
+                    <dd>
+                        <?php echo e($task['project_title']); ?>
+                        &middot;
+                        <a href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $task['project_id']; ?>">Team</a>
+                    </dd>
+                    <dt>Assignee</dt>
+                    <dd>
+                        <span class="row">
+                            <span class="avatar" aria-hidden="true"><?php echo e(initials($task['assignee_name'])); ?></span>
+                            <span><?php echo e($task['assignee_name']); ?></span>
+                        </span>
+                    </dd>
+                    <dt>Due date</dt>
+                    <dd><?php echo e(date('M j, Y', strtotime($task['due_date']))); ?></dd>
+                    <dt>Created</dt>
+                    <dd><?php echo e(date('M j, Y', strtotime($task['created_at']))); ?></dd>
+                </dl>
+            </div>
+        </section>
+    </aside>
+</div>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

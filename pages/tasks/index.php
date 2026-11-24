@@ -153,15 +153,19 @@ $success_messages = ['created', 'updated', 'deleted'];
 $has_filters = $status !== '' || $priority !== ''
     || $project_id > 0 || $assignee_id > 0 || $keyword !== '';
 
+$task_total = count($tasks);
+$task_total_label = $task_total === 1 ? '1 task in view' : $task_total . ' tasks in view';
+
 $page_title = 'Tasks';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
-<h1>Tasks</h1>
-
-<?php if ($is_admin || $is_manager): ?>
-    <p><a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/tasks/create.php">New task</a></p>
-<?php endif; ?>
+<div class="page-head">
+    <div>
+        <h1>Tasks</h1>
+        <p><?php echo e($task_total_label); ?></p>
+    </div>
+</div>
 
 <?php if ($problem !== ''): ?>
     <div class="<?php echo in_array($code, $success_messages, true) ? 'alert-success' : 'alert-error'; ?>"><?php echo e($problem); ?></div>
@@ -171,7 +175,7 @@ require_once BASE_PATH . '/includes/header.php';
     <div class="alert-error"><?php echo e($db_error); ?></div>
 <?php endif; ?>
 
-<form method="get" action="<?php echo BASE_URL; ?>/pages/tasks/index.php" class="row">
+<form method="get" action="<?php echo BASE_URL; ?>/pages/tasks/index.php" class="toolbar">
     <div class="field">
         <label for="status">Status</label>
         <select id="status" name="status">

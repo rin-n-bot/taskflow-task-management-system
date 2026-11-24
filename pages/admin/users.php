@@ -127,7 +127,12 @@ $page_title = 'Users';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
-<h1>Users</h1>
+<div class="page-head">
+    <div>
+        <h1>Users</h1>
+        <p>Everyone with an account, and the role they hold.</p>
+    </div>
+</div>
 
 <?php if ($notice !== ''): ?>
     <div class="alert-success"><?php echo e($notice); ?></div>
@@ -158,9 +163,14 @@ require_once BASE_PATH . '/includes/header.php';
             <?php foreach ($users as $user): ?>
                 <?php $is_self = (int) $user['id'] === $own_id; ?>
                 <tr>
-                    <td><?php echo e($user['name']); ?></td>
+                    <td>
+                        <span class="row">
+                            <span class="avatar" aria-hidden="true"><?php echo e(initials($user['name'])); ?></span>
+                            <span><?php echo e($user['name']); ?></span>
+                        </span>
+                    </td>
                     <td><?php echo e($user['email']); ?></td>
-                    <td><?php echo e(ucfirst($user['role'])); ?></td>
+                    <td><span class="role-chip role-chip-<?php echo e($user['role']); ?>"><?php echo e($user['role']); ?></span></td>
                     <td><?php echo e(date('M j, Y', strtotime($user['created_at']))); ?></td>
                     <td>
                         <button type="button" class="btn" aria-label="Open actions for <?php echo e($user['name']); ?>" aria-haspopup="dialog" aria-controls="user-actions-<?php echo (int) $user['id']; ?>" data-action-dialog="user-actions-<?php echo (int) $user['id']; ?>">&#8942;</button>

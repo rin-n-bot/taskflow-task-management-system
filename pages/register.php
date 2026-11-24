@@ -59,7 +59,7 @@ require_once BASE_PATH . '/includes/header.php';
 ?>
 
 <section aria-labelledby="register-promo-heading">
-    <a href="<?php echo BASE_URL; ?>/index.php"><strong>Task Flow</strong></a>
+    <a href="<?php echo BASE_URL; ?>/index.php"><span class="brand-mark" aria-hidden="true"></span><strong>Task Flow</strong></a>
     <div>
         <h1 id="register-promo-heading">Bring your team's work into focus.</h1>
         <p>Projects, tasks, and progress stay together, so everyone can see what needs attention.</p>

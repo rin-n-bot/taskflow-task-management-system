@@ -6,6 +6,35 @@ $page_title = $page_title ?? 'Task Flow';
 $is_auth_page = in_array($page_title, ['Log in', 'Register'], true);
 $has_action_dialogs = in_array($page_title, ['Tasks', 'Projects', 'Users'], true);
 
+$current_role = $_SESSION['role'] ?? '';
+$current_name = $_SESSION['name'] ?? '';
+$initials = initials($current_name);
+
+// Which sidebar entry stays highlighted for each page.
+$is_dashboard = $page_title === 'Dashboard';
+$is_tasks = in_array($page_title, ['Tasks', 'New task', 'Edit task', 'Task details', 'Submit for review'], true);
+$is_projects = in_array($page_title, ['Projects', 'New project', 'Edit project', 'Project team'], true);
+$is_users = $page_title === 'Users';
+$is_profile = $page_title === 'Profile';
+
+// Inline stroke icons, so the app needs no icon library.
+$nav_paths = [
+    'home' => 'M3 11.5 12 4l9 7.5M5.5 10v9h13v-9',
+    'tasks' => 'M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4 6.5h.01M4 12h.01M4 17.5h.01',
+    'folder' => 'M3.5 7h6l2 2h9v9.5h-17z',
+    'users' => 'M9 11.5a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM3 20c0-3.3 2.7-5.6 6-5.6s6 2.3 6 5.6M16.4 5.6a3 3 0 0 1 0 5.8M17.6 14.6c2.1.7 3.4 2.5 3.4 5.4',
+    'user' => 'M12 12.2a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4',
+    'logout' => 'M15 4h4v16h-4M10 8l-4 4 4 4M6.5 12H15',
+];
+
+$nav_icons = [];
+
+foreach ($nav_paths as $icon_name => $icon_path) {
+    $nav_icons[$icon_name] = '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+        . ' stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        . '<path d="' . $icon_path . '"/></svg>';
+}
+
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -22,27 +51,97 @@ $has_action_dialogs = in_array($page_title, ['Tasks', 'Projects', 'Users'], true
     <div class="layout">
         <?php if (!$is_auth_page): ?>
             <aside class="sidebar">
-                <a href="<?php echo BASE_URL; ?>/index.php"><strong>Task Flow</strong></a>
+                <a class="brand" href="<?php echo BASE_URL; ?>/index.php">
+                    <span class="brand-mark" aria-hidden="true"></span>
+                    <span>Task Flow</span>
+                </a>
 
-                <nav aria-label="Main navigation">
-                    <?php if (isLoggedIn()): ?>
-                        <a href="<?php echo BASE_URL; ?>/pages/dashboard.php">Dashboard</a>
-                        <a href="<?php echo BASE_URL; ?>/pages/tasks/index.php">Tasks</a>
-                        <?php if (in_array(($_SESSION['role'] ?? ''), ['admin', 'manager'], true)): ?>
-                            <a href="<?php echo BASE_URL; ?>/pages/projects/index.php">Projects</a>
-                        <?php endif; ?>
-                        <?php if (($_SESSION['role'] ?? '') === 'admin'): ?>
-                            <a href="<?php echo BASE_URL; ?>/pages/admin/users.php">Users</a>
-                        <?php endif; ?>
-                        <a href="<?php echo BASE_URL; ?>/pages/profile.php">Profile</a>
-                        <a href="<?php echo BASE_URL; ?>/pages/logout.php">Log out</a>
+                <?php if (isLoggedIn()): ?>
+                    <?php if ($current_role === 'admin' || $current_role === 'manager'): ?>
+                        <a class="btn btn-primary sidebar-cta" href="<?php echo BASE_URL; ?>/pages/tasks/create.php">New task</a>
                     <?php else: ?>
-                        <a href="<?php echo BASE_URL; ?>/pages/login.php">Log in</a>
-                        <a href="<?php echo BASE_URL; ?>/pages/register.php">Register</a>
+                        <a class="btn btn-primary sidebar-cta" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">My tasks</a>
                     <?php endif; ?>
-                </nav>
+
+                    <nav class="nav" aria-label="Main navigation">
+                        <p class="nav-label">Workspace</p>
+
+                        <a class="nav-item<?php echo $is_dashboard ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/dashboard.php">
+                            <?php echo $nav_icons['home']; ?>
+                            <span>Home</span>
+                        </a>
+
+                        <a class="nav-item<?php echo $is_tasks ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">
+                            <?php echo $nav_icons['tasks']; ?>
+                            <span>Tasks</span>
+                        </a>
+
+                        <?php if ($current_role === 'admin' || $current_role === 'manager'): ?>
+                            <a class="nav-item<?php echo $is_projects ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/index.php">
+                                <?php echo $nav_icons['folder']; ?>
+                                <span>Projects</span>
+                            </a>
+                        <?php endif; ?>
+
+                        <?php if ($current_role === 'admin'): ?>
+                            <a class="nav-item<?php echo $is_users ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/admin/users.php">
+                                <?php echo $nav_icons['users']; ?>
+                                <span>Users</span>
+                            </a>
+                        <?php endif; ?>
+
+                        <p class="nav-label">Account</p>
+
+                        <a class="nav-item<?php echo $is_profile ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/profile.php">
+                            <?php echo $nav_icons['user']; ?>
+                            <span>Profile</span>
+                        </a>
+
+                        <a class="nav-item" href="<?php echo BASE_URL; ?>/pages/logout.php">
+                            <?php echo $nav_icons['logout']; ?>
+                            <span>Log out</span>
+                        </a>
+                    </nav>
+
+                    <div class="sidebar-user">
+                        <span class="avatar" aria-hidden="true"><?php echo e($initials); ?></span>
+                        <div class="sidebar-user-meta">
+                            <div class="sidebar-user-name"><?php echo e($current_name); ?></div>
+                            <div class="sidebar-user-role"><?php echo e($current_role); ?></div>
+                        </div>
+                    </div>
+                <?php else: ?>
+                    <nav class="nav" aria-label="Main navigation">
+                        <p class="nav-label">Get started</p>
+                        <a class="nav-item" href="<?php echo BASE_URL; ?>/pages/login.php">
+                            <?php echo $nav_icons['user']; ?>
+                            <span>Log in</span>
+                        </a>
+                        <a class="nav-item" href="<?php echo BASE_URL; ?>/pages/register.php">
+                            <?php echo $nav_icons['users']; ?>
+                            <span>Register</span>
+                        </a>
+                    </nav>
+                <?php endif; ?>
             </aside>
         <?php endif; ?>
 
         <div class="content">
+            <?php if (!$is_auth_page): ?>
+                <header class="topbar">
+                    <nav class="breadcrumb" aria-label="Breadcrumb">
+                        <a href="<?php echo BASE_URL; ?>/pages/dashboard.php">Task Flow</a>
+                        <span class="breadcrumb-sep">/</span>
+                        <strong><?php echo e($page_title); ?></strong>
+                    </nav>
+
+                    <?php if (isLoggedIn()): ?>
+                        <div class="topbar-right">
+                            <span class="role-chip role-chip-<?php echo e($current_role); ?>"><?php echo e($current_role); ?></span>
+                            <span class="avatar" aria-hidden="true"><?php echo e($initials); ?></span>
+                        </div>
+                    <?php endif; ?>
+                </header>
+            <?php endif; ?>
+
             <main class="container stack"<?php echo $is_auth_page ? ' id="auth-main"' : ''; ?>>
