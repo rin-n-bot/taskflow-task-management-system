@@ -3,17 +3,9 @@
 require_once dirname(__DIR__, 2) . '/config/database.php';
 require_once BASE_PATH . '/includes/auth.php';
 
-requireLogin();
+requireRole('manager');
 
-$role = $_SESSION['role'] ?? '';
-$is_admin = $role === 'admin';
-$is_manager = $role === 'manager';
 $user_id = (int) $_SESSION['user_id'];
-
-if (!$is_admin && !$is_manager) {
-    header('Location: ' . BASE_URL . '/pages/dashboard.php?msg=forbidden');
-    exit;
-}
 
 $id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
@@ -35,13 +27,11 @@ try {
             WHERE t.id = ?';
     $params = [(int) $id];
 
-    if ($is_manager) {
-        $sql .= " AND EXISTS (
-            SELECT 1 FROM project_members pm
-            WHERE pm.project_id = t.project_id AND pm.user_id = ? AND pm.project_role = 'manager'
-        )";
-        $params[] = $user_id;
-    }
+    $sql .= " AND EXISTS (
+        SELECT 1 FROM project_members pm
+        WHERE pm.project_id = t.project_id AND pm.user_id = ? AND pm.project_role = 'manager'
+    )";
+    $params[] = $user_id;
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
@@ -52,19 +42,15 @@ try {
         exit;
     }
 
-    requireProjectAccess((int) $task['project_id'], ['admin', 'manager'], '/pages/tasks/index.php?msg=notfound');
+    requireProjectAccess((int) $task['project_id'], ['manager'], '/pages/tasks/index.php?msg=notfound');
 
-    if ($is_admin) {
-        $projects = $pdo->query('SELECT id, title FROM projects ORDER BY title')->fetchAll();
-    } else {
-        $stmt = $pdo->prepare(
-            "SELECT p.id, p.title FROM projects p
-             JOIN project_members pm ON pm.project_id = p.id
-             WHERE pm.user_id = ? AND pm.project_role = 'manager' ORDER BY p.title"
-        );
-        $stmt->execute([$user_id]);
-        $projects = $stmt->fetchAll();
-    }
+    $stmt = $pdo->prepare(
+        "SELECT p.id, p.title FROM projects p
+         JOIN project_members pm ON pm.project_id = p.id
+         WHERE pm.user_id = ? AND pm.project_role = 'manager' ORDER BY p.title"
+    );
+    $stmt->execute([$user_id]);
+    $projects = $stmt->fetchAll();
 
     foreach ($projects as $project) {
         $allowed_projects[(int) $project['id']] = true;
@@ -95,12 +81,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !verifyCsrf()) {
     $priority = sanitize($_POST['priority'] ?? '');
     $due_date = sanitize($_POST['due_date'] ?? '');
 
-    // Only admins may set status directly; manager edits preserve the current status.
-    if ($is_admin) {
-        $status = sanitize($_POST['status'] ?? '');
-    } else {
-        $status = $task['status'];
-    }
+    // Task status changes use the workflow actions, not the edit form.
+    $status = $task['status'];
 
     $task_data = $_POST;
     $task_data['project_id'] = $project_id;
@@ -109,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !verifyCsrf()) {
     if ($project_id > 0 && !isset($allowed_projects[$project_id])) {
         $errors['project_id'] = 'Choose a valid project.';
     } elseif ($project_id > 0) {
-        requireProjectAccess($project_id, ['admin', 'manager'], '/pages/tasks/index.php?msg=notfound');
+        requireProjectAccess($project_id, ['manager'], '/pages/tasks/index.php?msg=notfound');
     }
 
     try {
@@ -118,6 +100,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !verifyCsrf()) {
 
         if (empty($errors)) {
             $assigned_to = $assignee_check['assignee_ids'][0];
+            $previous_project_id = (int) $task['project_id'];
+
+            $pdo->beginTransaction();
             $stmt = $pdo->prepare(
                 'UPDATE tasks
                  SET project_id = ?, assigned_to = ?, title = ?, description = ?,
@@ -126,10 +111,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !verifyCsrf()) {
             );
             $stmt->execute([$project_id, $assigned_to, $title, $description, $priority, $status, $due_date, (int) $id]);
 
+            if ($status !== 'done') {
+                markProjectActive($pdo, $project_id);
+            }
+
+            if ($previous_project_id !== $project_id) {
+                $stmt = $pdo->prepare('SELECT COUNT(*) FROM tasks WHERE project_id = ?');
+                $stmt->execute([$previous_project_id]);
+
+                if ((int) $stmt->fetchColumn() === 0) {
+                    markProjectActive($pdo, $previous_project_id);
+                }
+            }
+
+            $pdo->commit();
+
             header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=updated');
             exit;
         }
     } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
         logError($e->getMessage());
         $errors['general'] = 'Something went wrong. Please try again.';
     }
@@ -141,7 +145,7 @@ try {
             "SELECT u.id, u.name, p.title AS position_title
              FROM project_members pm
              JOIN users u ON u.id = pm.user_id
-             LEFT JOIN positions p ON p.id = pm.position_id
+             LEFT JOIN positions p ON p.id = pm.position_id AND p.project_id = pm.project_id
              WHERE pm.project_id = ? AND pm.project_role = 'member'
              ORDER BY p.level, u.name"
         );
@@ -159,12 +163,20 @@ $page_title = 'Edit task';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
-<h1>Edit task</h1>
+<div class="page-head">
+    <div>
+        <h1>Edit task</h1>
+        <p>Update task details and its assigned member.</p>
+    </div>
+</div>
 
 <?php if (isset($errors['general'])): ?>
     <div class="alert-error"><?php echo e($errors['general']); ?></div>
 <?php endif; ?>
 
+<section class="panel">
+    <div class="panel-head"><h2>Task details</h2></div>
+    <div class="panel-body">
 <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $id; ?>">
     <?php echo csrfField(); ?>
 
@@ -212,19 +224,7 @@ require_once BASE_PATH . '/includes/header.php';
         <?php if (isset($errors['priority'])): ?><span class="error"><?php echo e($errors['priority']); ?></span><?php endif; ?>
     </div>
 
-    <?php if ($is_admin): ?>
-        <div class="field<?php echo isset($errors['status']) ? ' has-error' : ''; ?>">
-            <label for="status">Status</label>
-            <select id="status" name="status">
-                <?php foreach ($statuses as $value => $label): ?>
-                    <option value="<?php echo e($value); ?>" <?php echo $status === $value ? 'selected' : ''; ?>><?php echo e($label); ?></option>
-                <?php endforeach; ?>
-            </select>
-            <?php if (isset($errors['status'])): ?><span class="error"><?php echo e($errors['status']); ?></span><?php endif; ?>
-        </div>
-    <?php else: ?>
-        <p>Status: <span class="badge-<?php echo e(str_replace('_', '-', $status)); ?>"><?php echo e($statuses[$status]); ?></span></p>
-    <?php endif; ?>
+    <p>Status: <span class="badge-<?php echo e(str_replace('_', '-', $status)); ?>"><?php echo e($statuses[$status]); ?></span></p>
 
     <div class="field<?php echo isset($errors['due_date']) ? ' has-error' : ''; ?>">
         <label for="due_date">Due date</label>
@@ -232,8 +232,12 @@ require_once BASE_PATH . '/includes/header.php';
         <?php if (isset($errors['due_date'])): ?><span class="error"><?php echo e($errors['due_date']); ?></span><?php endif; ?>
     </div>
 
-    <button type="submit" class="btn btn-primary">Save changes</button>
-    <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">Cancel</a>
+    <div class="page-actions">
+        <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">Cancel</a>
+        <button type="submit" class="btn btn-primary">Save changes</button>
+    </div>
 </form>
+    </div>
+</section>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

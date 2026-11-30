@@ -43,21 +43,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $user !== []) {
         $errors['name'] = 'Name must be 100 characters or fewer.';
     }
 
-    $avatar_file = $_FILES['avatar'] ?? ['error' => UPLOAD_ERR_NO_FILE];
-    $has_avatar_upload = $avatar_file['error'] !== UPLOAD_ERR_NO_FILE;
+    $avatar_file = $_FILES['avatar'] ?? [
+        'error' => UPLOAD_ERR_NO_FILE,
+        'name' => '',
+        'tmp_name' => '',
+        'size' => 0,
+    ];
+
+    if (!is_array($avatar_file)
+        || !is_scalar($avatar_file['error'] ?? null)
+        || !is_scalar($avatar_file['name'] ?? null)
+        || !is_scalar($avatar_file['tmp_name'] ?? null)
+        || !is_scalar($avatar_file['size'] ?? null)) {
+        $errors['avatar'] = 'Choose a valid image file.';
+        $avatar_file = [
+            'error' => UPLOAD_ERR_NO_FILE,
+            'name' => '',
+            'tmp_name' => '',
+            'size' => 0,
+        ];
+    }
+
+    $avatar_error = (int) $avatar_file['error'];
+    $avatar_name_raw = (string) $avatar_file['name'];
+    $avatar_tmp_name = (string) $avatar_file['tmp_name'];
+    $avatar_size = (int) $avatar_file['size'];
+    $has_avatar_upload = $avatar_error !== UPLOAD_ERR_NO_FILE;
     $avatar_extension = '';
 
     if ($has_avatar_upload) {
-        if ($avatar_file['error'] === UPLOAD_ERR_INI_SIZE || $avatar_file['error'] === UPLOAD_ERR_FORM_SIZE) {
+        if ($avatar_error === UPLOAD_ERR_INI_SIZE || $avatar_error === UPLOAD_ERR_FORM_SIZE) {
             $errors['avatar'] = 'Avatar must be 2 MB or smaller.';
-        } elseif ($avatar_file['error'] !== UPLOAD_ERR_OK) {
+        } elseif ($avatar_error !== UPLOAD_ERR_OK) {
             $errors['avatar'] = 'The avatar could not be uploaded. Please try again.';
-        } elseif ($avatar_file['size'] > 2 * 1024 * 1024) {
+        } elseif ($avatar_size > 2 * 1024 * 1024) {
             $errors['avatar'] = 'Avatar must be 2 MB or smaller.';
-        } elseif (!is_uploaded_file($avatar_file['tmp_name'])) {
+        } elseif (!is_uploaded_file($avatar_tmp_name)) {
             $errors['avatar'] = 'Choose a valid image file.';
         } else {
-            $extension = strtolower(pathinfo($avatar_file['name'], PATHINFO_EXTENSION));
+            $extension = strtolower(pathinfo($avatar_name_raw, PATHINFO_EXTENSION));
             $allowed_mime_types = [
                 'jpg' => 'image/jpeg',
                 'jpeg' => 'image/jpeg',
@@ -65,12 +89,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $user !== []) {
             ];
 
             $file_info = finfo_open(FILEINFO_MIME_TYPE);
-            $file_mime_type = $file_info ? finfo_file($file_info, $avatar_file['tmp_name']) : false;
+            $file_mime_type = $file_info ? finfo_file($file_info, $avatar_tmp_name) : false;
             if ($file_info) {
                 finfo_close($file_info);
             }
 
-            $image_info = @getimagesize($avatar_file['tmp_name']);
+            $image_info = @getimagesize($avatar_tmp_name);
 
             if (!isset($allowed_mime_types[$extension])
                 || $file_mime_type !== $allowed_mime_types[$extension]
@@ -91,7 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $user !== []) {
             $avatar_name = bin2hex(random_bytes(16)) . '.' . $avatar_extension;
             $new_avatar_path = BASE_PATH . '/uploads/' . $avatar_name;
 
-            if (!move_uploaded_file($avatar_file['tmp_name'], $new_avatar_path)) {
+            if (!move_uploaded_file($avatar_tmp_name, $new_avatar_path)) {
                 $errors['avatar'] = 'The avatar could not be saved. Please try again.';
             }
         }
@@ -139,7 +163,6 @@ require_once BASE_PATH . '/includes/header.php';
 <div class="page-head">
     <div>
         <h1>Profile</h1>
-        <p>Your name, photo, and account details.</p>
     </div>
 </div>
 
@@ -194,7 +217,7 @@ require_once BASE_PATH . '/includes/header.php';
                         <p><img src="<?php echo BASE_URL; ?>/uploads/<?php echo e($user['avatar']); ?>" alt="Current profile avatar" width="96" height="96"></p>
                     <?php else: ?>
                         <p class="row">
-                            <span class="avatar avatar-lg" aria-hidden="true"><?php echo e(initials($user['name'])); ?></span>
+                            <?php echo userAvatarMarkup($user['name'], '', 'avatar avatar-lg'); ?>
                             <span class="muted-text">No avatar uploaded yet.</span>
                         </p>
                     <?php endif; ?>

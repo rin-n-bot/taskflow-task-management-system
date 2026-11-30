@@ -11,9 +11,11 @@ the scope conflict, the scope wins.
 
 ## Context
 **Task Flow** — team task manager for WS101 (BSIT, HCDC). Plain PHP + MySQL
-(PDO) + basic HTML/CSS on XAMPP. Three roles: admin builds projects and teams,
-manager runs tasks and reviews work in their own projects, members do the work
-and submit files. Eight related tables.
+(PDO) + basic HTML/CSS on XAMPP. Three global roles combine with project
+membership: admin manages users and projects, managers run and review work in
+their own projects, and members do assigned work and submit files. Each
+project's assigned users form its Project Team. Nine related tables include an
+Admin override audit log.
 
 ---
 
@@ -35,8 +37,8 @@ and submit files. Eight related tables.
   queries or logic in the HTML part.
 - After a successful POST, redirect.
 - Check errors and access first, then exit or redirect. Keep nesting shallow.
-- One job per function. Allowed roles, statuses, priorities, and file types
-  live in one array each, reused everywhere.
+- One job per function. Allowed roles, statuses, priorities, file types, and
+  project colors live in one array each, reused everywhere.
 - Names say what they are. No dead or commented-out code.
 
 ## Naming
@@ -86,15 +88,22 @@ and submit files. Eight related tables.
 - Avatar uploads: check extension + MIME (`finfo` + `getimagesize`) + size,
   generate unique filename, save to `uploads/` (with `.htaccess`:
   `php_flag engine off`).
-- Submission uploads: allow only the types listed in the scope; check
+- Submission draft uploads: allow only the types listed in the scope; check
   extension and real MIME (`finfo`), upload error codes, 5 MB per file, max 3
-  files; random server-made name; save to `uploads/submissions/` (`.htaccess`
-  denies direct access). Never use a client-sent name or path.
+  files per draft; random server-made name; save to `uploads/submissions/`
+  (`.htaccess` denies direct access). Never use a client-sent name or path.
+  Draft uploads do not change task status; only the assigned member may remove
+  their own draft files before submission. During `in_review`, that member may
+  remove files from their own latest submission to correct a mistaken upload;
+  this does not change task status or erase the submission history row.
+  The assigned member may unsubmit their latest submission while the task is
+  `in_review`, returning it to `in_progress` and converting that submission to
+  an editable draft.
 - Serve submission files only through `pages/tasks/download.php` after an
   access check. Look the file up by id; send as attachment with
   `X-Content-Type-Options: nosniff`.
-- Remove files from disk when their rows are deleted (project or task delete);
-  remove saved files if a submit rolls back.
+- Remove files from disk when their rows are deleted (project, task, or
+  attachment delete); remove saved files if an upload or submit rolls back.
 - Credentials only in `config/database.php`. Never echo them.
 
 ## Error handling
@@ -126,23 +135,106 @@ and submit files. Eight related tables.
 - On error: show messages near the field + keep entered values (sticky).
 
 ## UI standards
-- Design direction: a Wrike-like work management product — signal green
-  (`#00E05C`) on deep navy (`#142034`), white surfaces, dense rows, a left
-  sidebar, a breadcrumb top bar, and pastel status tints. Not a generic
-  dashboard template.
+- Design direction: Task Flow is a calm, compact work-management workspace
+  inspired by Gr8r's information architecture and interaction patterns. Use a
+  persistent warm-gray left navigation, a slim breadcrumb/action bar, direct
+  project shortcuts, a white content area, thin separators, compact bordered
+  panels, and blue primary actions (`#2563EB`). Preserve Task Flow's own name,
+  copy, database content, routes, and role-based navigation; do not reproduce
+  Gr8r branding or content.
+- Keep pages scannable: put the page title and one-line context first, then
+  relevant actions, notices, and data. Favor compact tables, clear task rows,
+  restrained metrics, and status tints over large decorative dashboard cards.
+- The sidebar groups links by Workspace, Projects, and Account. Project
+  shortcuts are limited to records the signed-in role may access. On small
+  screens the sidebar moves above the content and navigation wraps cleanly.
 - Typeface: **Geist only**, self-hosted at `assets/fonts/geist-latin.woff2`
   (one variable file, weights 100–900). No font CDN and no second family.
-- Use only classes in `assets/css/style.css`: `container`, `row`, `stack`,
+- Use shared classes in `assets/css/style.css`, including `container`, `row`, `stack`,
   `layout`, `sidebar`, `content`, `brand`, `brand-mark`, `nav`, `nav-label`,
-  `nav-item`, `nav-icon`, `nav-badge`, `sidebar-cta`, `sidebar-user`, `avatar`,
-  `avatar-lg`, `topbar`, `breadcrumb`, `role-chip`, `role-chip-*`,
+  `nav-item`, `nav-icon`, `nav-badge`, `nav-project-item`, `nav-project-dot`,
+  `sidebar-user`, `avatar`,
+  `avatar-lg`, `topbar`, `topbar-profile`, `breadcrumb`, `role-chip`, `role-chip-*`,
   `page-head`, `page-actions`, `toolbar`, `tiles`, `tile`, `tile-*`,
   `panel`, `panel-head`, `panel-body`, `review-line`, `stat-row`, `stat`,
   `detail-grid`, `detail-col`, `detail-list`, `muted-text`, `card-grid`,
+  `project-card-open`, `project-card-title-row`, `project-card-status`, `project-card-progress`, `project-card-progress-label`, `project-color-*`, `project-list-page`, `project-status-dropdown`, `project-status-trigger`, `project-status-menu`, `project-status-option`, `project-page`, `project-tabs`, `project-tab`, `project-about-layout`,
+  `project-about-panel`, `project-details-panel`, `project-progress-panel`,
+  `project-progress-count`, `project-progress-summary`, `project-progress-percent`,
+  `project-progress-due`, `project-progress-overdue`, `project-progress-bar`,
+  `project-progress-legend`, `project-progress-item`, `project-description`, `project-facts`,
+  `project-facts-lead`, `project-facts-members`, `project-task-board`,
+  `project-task-column`, `project-task-column-head`, `project-task-count`,
+  `project-task-list`, `project-task-card`, `project-task-title`,
+  `project-task-meta`, `project-task-assignee`, `project-task-empty`,
+  `project-team-position-form`, `project-position-actions`, `project-position-editor`,
+  `task-project-header`, `task-list-view`, `task-list-main`, `task-list-page`,
+  `task-list-table`, `task-list-columns`, `task-list-actions-heading`,
+  `task-list-row`, `task-list-rows`, `task-list-cell`, `task-search-control`,
+  `task-search-icon`, `task-toolbar-icon`, `task-status-filter-options`,
+  `task-status-filter-option`, `task-status-filter-dot`, `task-group-label`,
+  `task-group-icon`, `task-group-icon-overdue`, `task-group-icon-today`,
+  `task-group-icon-completed`,
+  `task-title-cell`, `task-row-id`,
+  `task-row-meta`, `task-project-cell`, `task-project-dot`, `task-person-cell`,
+  `task-creator-cell`, `task-priority-cell`, `task-priority-mark`,
+  `task-status-cell`, `task-status-mark`, `task-due-cell`, `task-date-mark`,
+  `task-action-cell`, `task-action-trigger`,
+  `task-group`, `task-group-heading`, `task-group-count`, `task-title-link`,
+  `task-detail-layout`, `task-context-panel`, `task-context-list`,
+  `task-context-row`, `task-context-title`, `task-overdue-notice`, `task-comment-form`,
+  `task-attachment-upload-form`, `task-attachment-upload-button`, `task-attachment-file-input`,
+  `task-attachment-remove-form`, `task-attachment-remove`, `task-submission-draft-label`,
+  `dashboard-panel`, `dashboard-panel-head`, `dashboard-panel-heading`,
+  `dashboard-panel-attention`, `dashboard-panel-registrations`,
+  `dashboard-panel-reviews`, `dashboard-panel-workload`, `dashboard-panel-next`,
+  `dashboard-panel-activity`, `dashboard-project-row`,
+  `dashboard-review-row`, `dashboard-workload-row`, `dashboard-next-row`,
+  `dashboard-registration-list`, `dashboard-registration-row`,
+  `dashboard-registration-avatar`, `dashboard-registration-copy`,
+  `dashboard-workload-person`, `dashboard-workload-copy`, `dashboard-activity-row`,
+  `dashboard-row-count`, `dashboard-row-count-danger`,
+  `dashboard-row-count-review`, `dashboard-row-time`,
+  `dashboard-member-task-panel`, `dashboard-member-task-controls`,
+  `dashboard-member-task-tabs`, `dashboard-member-task-tab`,
+  `dashboard-member-task-count`, `dashboard-member-task-all`,
+  `dashboard-member-task-list`, `dashboard-member-task-row`,
+  `dashboard-member-task-title`, `dashboard-member-task-project`,
+  `dashboard-member-task-priority`, `dashboard-member-task-date`,
+  `task-overview`, `task-return-panel`,
+  `task-create-layout`, `task-create-filter`, `task-create-filter-submit`,
+  `task-create-panel`, `task-create-form`, `task-title-field`,
+  `task-description-field`, `task-assignee-field`, `task-assignee-picker`,
+  `task-assignee-trigger`, `task-assignee-empty-label`, `task-assignee-menu`,
+  `task-assignee-option`, `task-assignee-picker.is-assigned`,
+  `task-assignee-copy`, `task-assignee-name`, `task-assignee-position`,
+  `task-assignee-check`, `task-assignee-selected-label`,
+  `task-assignee-selected-member`, `task-assignee-selected-name`,
+  `task-assignee-avatar-stack`, `task-assignee-overflow`,
+  `task-create-properties`, `task-create-property-chip`, `task-create-project-name`,
+  `task-create-picker`, `task-create-picker-trigger`,
+  `task-create-picker-menu`, `task-create-picker-search`, `task-create-picker-options`,
+  `task-create-picker-option`, `task-create-picker-empty`, `task-create-picker-portal`,
+  `task-create-project-picker`,
+  `task-create-position-picker`, `task-create-priority-picker`, `task-create-date-picker`,
+  `task-create-date-menu`, `task-create-date-icon`,
+  `task-create-date-clear`, `task-create-actions`,
+  `task-create-modal`, `task-create-task-dialog`, `task-create-modal-head`,
+  `task-create-modal-page`, `task-create-task-modal-page`, `task-create-embedded`,
+  `task-view-modal`, `task-view-modal-head`, `task-view-modal-title`,
+  `task-view-modal-separator`, `task-view-modal-project`,
+  `task-view-modal-actions`, `task-view-modal-page`,
+  `task-view-embedded`, `task-action-dialog`,
+  `task-properties-panel`, `user-list-toolbar`, `user-search-form`,
+  `user-search-control`, `user-role-tabs`, `user-role-tab`,
+  `user-list-table`, `user-name-text`, `user-email-text`,
+  `user-role-control`, `user-role-admin-crown`,
+  `user-role-select`, `user-role-save-actions`,
+  `user-role-save-form`,
   `card`, `card-head`, `card-title`, `card-meta`, `card-members`,
   `card-actions`, `progress`, `btn`,
-  `btn-primary`, `btn-danger`, `field`, `field.has-error`, `error`, `table`,
-  `badge-*`, `alert-*`, `empty`, `is-overdue`, plus the modal classes already
+  `btn-primary`, `btn-danger`, `field`, `field.has-error`, `error`, `table`, `table-scroll`,
+  `badge-*`, `alert-*`, `empty`, `empty-icon`, `is-overdue`, plus the modal classes already
   in `style.css`.
 - Page order for the visual shell: page head (title, one-line subtitle,
   actions), then alerts, then content in panels or tiles.
@@ -154,7 +246,8 @@ and submit files. Eight related tables.
   sidebar and link to the other auth action beside the form.
 - Pages do not display a shared footer. `includes/layout_end.php` closes the
   shared page layout.
-- No inline styles. No new classes per page. If a pattern is missing, ask.
+- No inline styles. Prefer existing shared patterns; add a reusable class to
+  the stylesheet and this list only when a real UI pattern needs it.
 - Theme: use the light color variables in `body.theme-light`. Dark mode is not
   part of this project.
 

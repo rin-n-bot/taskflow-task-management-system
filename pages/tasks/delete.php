@@ -3,7 +3,7 @@
 require_once dirname(__DIR__, 2) . '/config/database.php';
 require_once BASE_PATH . '/includes/auth.php';
 
-requireLogin();
+requireRole('manager');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ' . BASE_URL . '/pages/tasks/index.php');
@@ -24,20 +24,12 @@ if ($raw_id === false) {
 
 $id = (int) $raw_id;
 $user_id = (int) $_SESSION['user_id'];
-$role = $_SESSION['role'] ?? '';
-$sql = 'SELECT t.id, t.project_id FROM tasks t WHERE t.id = ?';
-$params = [$id];
-
-if ($role === 'manager') {
-    $sql .= " AND EXISTS (
-        SELECT 1 FROM project_members pm
-        WHERE pm.project_id = t.project_id AND pm.user_id = ? AND pm.project_role = 'manager'
-    )";
-    $params[] = $user_id;
-} elseif ($role !== 'admin') {
-    header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=notfound');
-    exit;
-}
+$sql = "SELECT t.id, t.project_id FROM tasks t
+        WHERE t.id = ? AND EXISTS (
+            SELECT 1 FROM project_members pm
+            WHERE pm.project_id = t.project_id AND pm.user_id = ? AND pm.project_role = 'manager'
+        )";
+$params = [$id, $user_id];
 
 try {
     $stmt = $pdo->prepare($sql);
@@ -49,7 +41,7 @@ try {
         exit;
     }
 
-    requireProjectAccess((int) $task['project_id'], ['admin', 'manager'], '/pages/tasks/index.php?msg=notfound');
+    requireProjectAccess((int) $task['project_id'], ['manager'], '/pages/tasks/index.php?msg=notfound');
 
     $pdo->beginTransaction();
 
@@ -71,16 +63,17 @@ try {
         exit;
     }
 
+    $stmt = $pdo->prepare('SELECT COUNT(*) FROM tasks WHERE project_id = ?');
+    $stmt->execute([(int) $task['project_id']]);
+
+    if ((int) $stmt->fetchColumn() === 0) {
+        markProjectActive($pdo, (int) $task['project_id']);
+    }
+
     $pdo->commit();
 
     // Delete uploaded files only after the database cascade has committed.
-    foreach ($stored_names as $stored_name) {
-        $path = BASE_PATH . '/uploads/submissions/' . basename($stored_name);
-
-        if (is_file($path) && !unlink($path)) {
-            logError('Could not delete submission file: ' . $path);
-        }
-    }
+    deleteSubmissionFiles($stored_names);
 
     header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=deleted');
     exit;

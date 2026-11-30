@@ -11,7 +11,10 @@ define('BASE_URL', '/TaskFlow');
 require_once BASE_PATH . '/includes/functions.php';
 
 if (session_status() === PHP_SESSION_NONE) {
+    // A dedicated name avoids collisions with the old app-wide PHPSESSID cookie.
+    session_name('TASKFLOWSESSID');
     session_set_cookie_params([
+        // This path covers all nested Task Flow routes, including logout.php.
         'path' => BASE_URL,
         'httponly' => true,
         'samesite' => 'Lax',

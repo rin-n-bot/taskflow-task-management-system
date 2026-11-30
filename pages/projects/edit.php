@@ -19,11 +19,14 @@ requireProjectAccess($id, ['admin'], '/pages/projects/index.php?msg=notfound');
 $errors = [];
 $title = '';
 $description = '';
+$color = 'blue';
+$due_date = '';
 $manager_id = 0;
 $member_ids = [];
 $managers = [];
 $members = [];
 $submitted = false;
+$is_modal_request = sanitize($_GET['modal'] ?? $_POST['modal'] ?? '') === '1';
 
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -33,6 +36,8 @@ try {
             $submitted = true;
             $title = sanitize($_POST['title'] ?? '');
             $description = sanitize($_POST['description'] ?? '');
+            $color = sanitize($_POST['color'] ?? '');
+            $due_date = sanitize($_POST['due_date'] ?? '');
 
             $new_team = validateProjectTeam($pdo, $_POST);
             $manager_id = $new_team['manager_id'];
@@ -59,8 +64,10 @@ try {
             if (empty($errors)) {
                 $pdo->beginTransaction();
 
-                $stmt = $pdo->prepare('UPDATE projects SET title = ?, description = ? WHERE id = ?');
-                $stmt->execute([$title, $description, $id]);
+                $stmt = $pdo->prepare(
+                    'UPDATE projects SET title = ?, description = ?, color = ?, due_date = ? WHERE id = ?'
+                );
+                $stmt->execute([$title, $description, $color, $due_date === '' ? null : $due_date, $id]);
 
                 saveProjectTeam($pdo, $id, $manager_id, $member_ids);
 
@@ -72,7 +79,7 @@ try {
         }
     }
 
-    $stmt = $pdo->prepare('SELECT id, title, description FROM projects WHERE id = ?');
+    $stmt = $pdo->prepare('SELECT id, title, description, color, due_date FROM projects WHERE id = ?');
     $stmt->execute([$id]);
     $project = $stmt->fetch();
 
@@ -84,6 +91,8 @@ try {
     if (!$submitted) {
         $title = $project['title'];
         $description = $project['description'] ?? '';
+        $color = array_key_exists($project['color'], projectColorOptions()) ? $project['color'] : 'blue';
+        $due_date = $project['due_date'] ?? '';
         $team = getProjectTeam($pdo, $id);
         $manager_id = $team['manager_id'];
         $member_ids = $team['member_ids'];
@@ -101,17 +110,42 @@ try {
 }
 
 $page_title = 'Edit project';
-require_once BASE_PATH . '/includes/header.php';
+if ($is_modal_request):
 ?>
 
-<h1>Edit project</h1>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Edit project | Task Flow</title>
+    <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/style.css?v=<?php echo filemtime(BASE_PATH . '/assets/css/style.css'); ?>">
+</head>
+<body class="theme-light task-create-modal-page">
+    <main class="task-create-embedded">
+<?php else: ?>
+    <?php require_once BASE_PATH . '/includes/header.php'; ?>
+<?php endif; ?>
+
+<?php if (!$is_modal_request): ?>
+<div class="page-head">
+    <div>
+        <h1>Edit project</h1>
+        <p>Update project details and its assigned team.</p>
+    </div>
+</div>
+<?php endif; ?>
 
 <?php if (isset($errors['general'])): ?>
     <div class="alert-error"><?php echo e($errors['general']); ?></div>
 <?php endif; ?>
 
-<form method="post" action="<?php echo BASE_URL; ?>/pages/projects/edit.php?id=<?php echo $id; ?>">
+<section class="panel">
+    <div class="panel-head"><h2>Project details</h2></div>
+    <div class="panel-body">
+<form method="post" action="<?php echo BASE_URL; ?>/pages/projects/edit.php?id=<?php echo $id; ?><?php echo $is_modal_request ? '&amp;modal=1' : ''; ?>">
     <?php echo csrfField(); ?>
+    <?php if ($is_modal_request): ?><input type="hidden" name="modal" value="1"><?php endif; ?>
 
     <div class="field<?php echo isset($errors['title']) ? ' has-error' : ''; ?>">
         <label for="title">Title</label>
@@ -126,6 +160,28 @@ require_once BASE_PATH . '/includes/header.php';
         <textarea id="description" name="description"><?php echo e($description); ?></textarea>
         <?php if (isset($errors['description'])): ?>
             <span class="error"><?php echo e($errors['description']); ?></span>
+        <?php endif; ?>
+    </div>
+
+    <div class="field<?php echo isset($errors['color']) ? ' has-error' : ''; ?>">
+        <label for="color">Project color</label>
+        <select id="color" name="color">
+            <?php foreach (projectColorOptions() as $color_option => $color_label): ?>
+                <option value="<?php echo e($color_option); ?>" <?php echo $color === $color_option ? 'selected' : ''; ?>>
+                    <?php echo e($color_label); ?>
+                </option>
+            <?php endforeach; ?>
+        </select>
+        <?php if (isset($errors['color'])): ?>
+            <span class="error"><?php echo e($errors['color']); ?></span>
+        <?php endif; ?>
+    </div>
+
+    <div class="field<?php echo isset($errors['due_date']) ? ' has-error' : ''; ?>">
+        <label for="due_date">Due date <span class="muted-text">(optional)</span></label>
+        <input type="date" id="due_date" name="due_date" value="<?php echo e($due_date); ?>">
+        <?php if (isset($errors['due_date'])): ?>
+            <span class="error"><?php echo e($errors['due_date']); ?></span>
         <?php endif; ?>
     </div>
 
@@ -157,8 +213,20 @@ require_once BASE_PATH . '/includes/header.php';
         <?php endif; ?>
     </div>
 
-    <button type="submit" class="btn btn-primary">Save changes</button>
-    <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/index.php">Cancel</a>
+    <div class="page-actions">
+        <?php if (!$is_modal_request): ?>
+            <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/index.php">Cancel</a>
+        <?php endif; ?>
+        <button type="submit" class="btn btn-primary">Save changes</button>
+    </div>
 </form>
+    </div>
+</section>
 
-<?php require_once BASE_PATH . '/includes/layout_end.php'; ?>
+<?php if ($is_modal_request): ?>
+    </main>
+</body>
+</html>
+<?php else: ?>
+    <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>
+<?php endif; ?>

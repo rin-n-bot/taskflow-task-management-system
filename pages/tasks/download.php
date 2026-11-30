@@ -22,17 +22,21 @@ $sql = 'SELECT f.stored_name, f.original_name, t.project_id, t.assigned_to
 $params = [(int) $raw_id];
 
 if ($role === 'manager') {
-    $sql .= " AND EXISTS (
+    $sql .= " AND s.status = 'submitted' AND EXISTS (
         SELECT 1 FROM project_members pm
         WHERE pm.project_id = t.project_id AND pm.user_id = ? AND pm.project_role = 'manager'
     )";
     $params[] = $user_id;
 } elseif ($role === 'member') {
-    $sql .= ' AND t.assigned_to = ?';
+    $sql .= " AND t.assigned_to = ?
+              AND (s.status = 'submitted' OR (s.status = 'draft' AND s.user_id = ?))";
+    $params[] = $user_id;
     $params[] = $user_id;
 } elseif ($role !== 'admin') {
     header('Location: ' . BASE_URL . '/pages/dashboard.php?msg=forbidden');
     exit;
+} else {
+    $sql .= " AND s.status = 'submitted'";
 }
 
 try {

@@ -200,7 +200,7 @@ try {
     $positions = $stmt->fetchAll();
 
     $stmt = $pdo->prepare(
-        "SELECT u.id, u.name, pm.project_role, pm.position_id, p.title AS position_title
+        "SELECT u.id, u.name, u.avatar, pm.project_role, pm.position_id, p.title AS position_title
          FROM project_members pm
          JOIN users u ON u.id = pm.user_id
          LEFT JOIN positions p ON p.id = pm.position_id AND p.project_id = pm.project_id
@@ -229,15 +229,10 @@ require_once BASE_PATH . '/includes/header.php';
 
 <div class="page-head">
     <div>
-        <h1><?php echo e($project['title'] ?? 'Project team'); ?></h1>
-        <p>Who is on this project, and what each person does.</p>
+        <h1>Team</h1>
+        <p><?php echo e($project['title'] ?? 'Project'); ?> · Members, roles, and position labels.</p>
     </div>
     <div class="page-actions">
-        <?php if ($access === 'member'): ?>
-            <a class="btn" href="<?php echo BASE_URL; ?>/pages/dashboard.php">Back to dashboard</a>
-        <?php else: ?>
-            <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/index.php">Back to projects</a>
-        <?php endif; ?>
         <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo $project_id; ?>">Project tasks</a>
     </div>
 </div>
@@ -254,14 +249,38 @@ require_once BASE_PATH . '/includes/header.php';
     <div class="alert-error"><?php echo e($db_error); ?></div>
 <?php endif; ?>
 
-<?php if ($db_error === '' && empty($team_members)): ?>
-    <p class="empty">No team members found.</p>
-<?php elseif ($db_error === ''): ?>
-    <h2>Team</h2>
+<nav class="project-tabs" aria-label="Project sections">
+    <a class="project-tab" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo $project_id; ?>&amp;tab=about">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+        About
+    </a>
+    <a class="project-tab" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo $project_id; ?>&amp;tab=tasks">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="m3.5 6 .8.8 1.7-1.7M3.5 12l.8.8 1.7-1.7M3.5 18l.8.8 1.7-1.7"/></svg>
+        Tasks
+    </a>
+    <a class="project-tab is-active" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>" aria-current="page">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Team
+    </a>
+</nav>
+
+<section class="panel" aria-labelledby="team-members-title">
+    <div class="panel-head">
+        <div>
+            <h2 id="team-members-title">Team members</h2>
+            <p><?php echo count($team_members); ?> people · Project roles define access; positions are optional labels.</p>
+        </div>
+    </div>
+    <div class="panel-body">
+<?php if ($db_error !== ''): ?>
+                    <p class="empty"><?php echo emptyStateIconMarkup(); ?>Team members are unavailable right now.</p>
+<?php elseif (empty($team_members)): ?>
+                    <p class="empty"><?php echo emptyStateIconMarkup(); ?>No team members found.</p>
+<?php else: ?>
     <table class="table">
         <thead>
             <tr>
-                <th>Name</th>
+                <th>Person</th>
                 <th>Project role</th>
                 <th>Position</th>
             </tr>
@@ -271,19 +290,19 @@ require_once BASE_PATH . '/includes/header.php';
                 <tr>
                     <td>
                         <span class="row">
-                            <span class="avatar" aria-hidden="true"><?php echo e(initials($team_member['name'])); ?></span>
+                            <?php echo userAvatarMarkup($team_member['name'], $team_member['avatar']); ?>
                             <span><?php echo e($team_member['name']); ?></span>
                         </span>
                     </td>
-                    <td><?php echo e(ucfirst($team_member['project_role'])); ?></td>
+                    <td><span class="role-chip role-chip-<?php echo e($team_member['project_role']); ?>"><?php echo e(ucfirst($team_member['project_role'])); ?></span></td>
                     <td>
                         <?php if ($team_member['project_role'] === 'member' && $can_manage_positions): ?>
-                            <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
+                            <form class="project-team-position-form" method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
                                 <?php echo csrfField(); ?>
                                 <input type="hidden" name="action" value="assign_position">
                                 <input type="hidden" name="user_id" value="<?php echo (int) $team_member['id']; ?>">
                                 <div class="field<?php echo isset($errors['position_id']) && $error_user_id === (int) $team_member['id'] ? ' has-error' : ''; ?>">
-                                    <label for="position-for-<?php echo (int) $team_member['id']; ?>">Position for <?php echo e($team_member['name']); ?></label>
+                                    <label class="sr-only" for="position-for-<?php echo (int) $team_member['id']; ?>">Position for <?php echo e($team_member['name']); ?></label>
                                     <select id="position-for-<?php echo (int) $team_member['id']; ?>" name="position_id">
                                         <option value="">No position</option>
                                         <?php foreach ($positions as $position): ?>
@@ -301,7 +320,7 @@ require_once BASE_PATH . '/includes/header.php';
                                         <span class="error"><?php echo e($errors['position_id']); ?></span>
                                     <?php endif; ?>
                                 </div>
-                                <button type="submit" class="btn btn-primary">Save position</button>
+                                <button type="submit" class="btn">Save</button>
                             </form>
                         <?php else: ?>
                             <?php echo $team_member['position_title'] === null ? '&mdash;' : e($team_member['position_title']); ?>
@@ -312,22 +331,32 @@ require_once BASE_PATH . '/includes/header.php';
         </tbody>
     </table>
 <?php endif; ?>
+    </div>
+</section>
 
-<h2>Positions</h2>
-<p>Positions are labels for this project only. They never change anyone's permissions.</p>
+<section class="panel" aria-labelledby="project-positions-title">
+    <div class="panel-head">
+        <div>
+            <h2 id="project-positions-title">Position titles</h2>
+            <p>Optional labels for organizing work. They do not change project permissions.</p>
+        </div>
+    </div>
+    <div class="panel-body">
 
 <?php if (!$can_manage_positions): ?>
-    <p>Only this project's manager can add, rename, or delete positions.</p>
+    <p class="muted-text">Only this project's manager can add, rename, or delete position titles.</p>
 <?php endif; ?>
 
-<?php if ($db_error === '' && empty($positions)): ?>
-    <p class="empty">This project has no position titles yet.</p>
-<?php elseif ($db_error === ''): ?>
+<?php if ($db_error !== ''): ?>
+                    <p class="empty"><?php echo emptyStateIconMarkup(); ?>Position titles are unavailable right now.</p>
+<?php elseif (empty($positions)): ?>
+                    <p class="empty"><?php echo emptyStateIconMarkup(); ?>No position titles have been added yet.</p>
+<?php else: ?>
     <table class="table">
         <thead>
             <tr>
                 <th>Position</th>
-                <th>Members</th>
+                <th>Assigned members</th>
                 <?php if ($can_manage_positions): ?>
                     <th>Actions</th>
                 <?php endif; ?>
@@ -342,42 +371,41 @@ require_once BASE_PATH . '/includes/header.php';
                 ?>
                 <tr>
                     <td>
-                        <?php if ($can_manage_positions): ?>
-                            <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
-                                <?php echo csrfField(); ?>
-                                <input type="hidden" name="action" value="rename_position">
-                                <input type="hidden" name="position_id" value="<?php echo (int) $position['id']; ?>">
-                                <div class="row">
-                                    <div class="field<?php echo $is_editing && isset($errors['title']) ? ' has-error' : ''; ?>">
-                                        <label for="position-title-<?php echo (int) $position['id']; ?>">Title</label>
-                                        <input type="text" id="position-title-<?php echo (int) $position['id']; ?>" name="title" maxlength="100" value="<?php echo e($edit_title); ?>" required>
-                                        <?php if ($is_editing && isset($errors['title'])): ?>
-                                            <span class="error"><?php echo e($errors['title']); ?></span>
-                                        <?php endif; ?>
-                                    </div>
-                                    <div class="field<?php echo $is_editing && isset($errors['level']) ? ' has-error' : ''; ?>">
-                                        <label for="position-level-<?php echo (int) $position['id']; ?>">Level</label>
-                                        <input type="number" id="position-level-<?php echo (int) $position['id']; ?>" name="level" min="1" max="9" value="<?php echo e($edit_level); ?>" required>
-                                        <?php if ($is_editing && isset($errors['level'])): ?>
-                                            <span class="error"><?php echo e($errors['level']); ?></span>
-                                        <?php endif; ?>
-                                    </div>
-                                    <button type="submit" class="btn btn-primary">Save</button>
-                                </div>
-                            </form>
-                        <?php else: ?>
-                            <?php echo e($position['title']); ?> <span>&middot; level <?php echo (int) $position['level']; ?></span>
-                        <?php endif; ?>
+                        <strong><?php echo e($position['title']); ?></strong>
+                        <span class="muted-text">Level <?php echo (int) $position['level']; ?></span>
                     </td>
                     <td><?php echo (int) $position['member_count']; ?></td>
                     <?php if ($can_manage_positions): ?>
                         <td>
-                            <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>" onsubmit="return confirm('Delete this position? Members holding it lose the label.');">
-                                <?php echo csrfField(); ?>
-                                <input type="hidden" name="action" value="delete_position">
-                                <input type="hidden" name="position_id" value="<?php echo (int) $position['id']; ?>">
-                                <button type="submit" class="btn btn-danger">Delete</button>
-                            </form>
+                            <details class="project-position-actions" <?php echo $is_editing ? 'open' : ''; ?>>
+                                <summary class="btn">Edit</summary>
+                                <div class="project-position-editor">
+                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
+                                        <?php echo csrfField(); ?>
+                                        <input type="hidden" name="action" value="rename_position">
+                                        <input type="hidden" name="position_id" value="<?php echo (int) $position['id']; ?>">
+                                        <div class="row">
+                                            <div class="field<?php echo $is_editing && isset($errors['title']) ? ' has-error' : ''; ?>">
+                                                <label for="position-title-<?php echo (int) $position['id']; ?>">Position name</label>
+                                                <input type="text" id="position-title-<?php echo (int) $position['id']; ?>" name="title" maxlength="100" value="<?php echo e($edit_title); ?>" required>
+                                                <?php if ($is_editing && isset($errors['title'])): ?><span class="error"><?php echo e($errors['title']); ?></span><?php endif; ?>
+                                            </div>
+                                            <div class="field<?php echo $is_editing && isset($errors['level']) ? ' has-error' : ''; ?>">
+                                                <label for="position-level-<?php echo (int) $position['id']; ?>">Level (1 = highest)</label>
+                                                <input type="number" id="position-level-<?php echo (int) $position['id']; ?>" name="level" min="1" max="9" value="<?php echo e($edit_level); ?>" required>
+                                                <?php if ($is_editing && isset($errors['level'])): ?><span class="error"><?php echo e($errors['level']); ?></span><?php endif; ?>
+                                            </div>
+                                            <button type="submit" class="btn btn-primary">Save changes</button>
+                                        </div>
+                                    </form>
+                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>" onsubmit="return confirm('Delete this position? Members holding it lose the label.');">
+                                        <?php echo csrfField(); ?>
+                                        <input type="hidden" name="action" value="delete_position">
+                                        <input type="hidden" name="position_id" value="<?php echo (int) $position['id']; ?>">
+                                        <button type="submit" class="btn btn-danger">Delete position</button>
+                                    </form>
+                                </div>
+                            </details>
                         </td>
                     <?php endif; ?>
                 </tr>
@@ -387,7 +415,7 @@ require_once BASE_PATH . '/includes/header.php';
 <?php endif; ?>
 
 <?php if ($can_manage_positions): ?>
-    <h2>Add position</h2>
+    <h3>Add a position title</h3>
 
     <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
         <?php echo csrfField(); ?>
@@ -412,5 +440,7 @@ require_once BASE_PATH . '/includes/header.php';
         <button type="submit" class="btn btn-primary">Add position</button>
     </form>
 <?php endif; ?>
+    </div>
+</section>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

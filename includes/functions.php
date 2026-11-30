@@ -16,6 +16,118 @@ function e($value)
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
 
+function getProjectStatusDisplay($status, $task_count)
+{
+    if ($status === 'completed') {
+        return ['label' => 'Completed', 'class' => 'badge-done'];
+    }
+
+    if ((int) $task_count > 0) {
+        return ['label' => 'In progress', 'class' => 'badge-in-progress'];
+    }
+
+    return ['label' => 'Not started', 'class' => 'card-tag-neutral'];
+}
+
+function getProjectTaskProgressPercent($done_count, $task_count)
+{
+    $done_count = (int) $done_count;
+    $task_count = (int) $task_count;
+
+    if ($task_count <= 0) {
+        return null;
+    }
+
+    return (int) round(($done_count / $task_count) * 100);
+}
+
+function projectColorOptions()
+{
+    return [
+        'blue' => 'Blue',
+        'teal' => 'Teal',
+        'green' => 'Green',
+        'orange' => 'Orange',
+        'purple' => 'Purple',
+        'rose' => 'Rose',
+    ];
+}
+
+function getProjectColorClass($color)
+{
+    $color = sanitize($color);
+    $colors = projectColorOptions();
+
+    return array_key_exists($color, $colors) ? 'project-color-' . $color : 'project-color-blue';
+}
+
+function getProjectStatusFilterOptions()
+{
+    return [
+        '' => 'All statuses',
+        'not_started' => 'Not started',
+        'in_progress' => 'In progress',
+        'completed' => 'Completed',
+    ];
+}
+
+function emptyStateIconMarkup()
+{
+    return '<svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+        . ' stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        . '<path d="M4 5h16l1.2 14H2.8L4 5Z"/><path d="M4.4 9h15.2M8 13h2l1.2 2h1.6l1.2-2h2"/>'
+        . '</svg>';
+}
+
+// Show recent timestamps relatively, then switch to a date after one week.
+function formatRelativeTime($timestamp)
+{
+    $created_at = strtotime((string) $timestamp);
+
+    if ($created_at === false) {
+        return '';
+    }
+
+    $elapsed_seconds = max(0, time() - $created_at);
+
+    if ($elapsed_seconds < 3600) {
+        $minutes = max(1, (int) floor($elapsed_seconds / 60));
+        return $minutes . ' min ago';
+    }
+
+    if ($elapsed_seconds < 86400) {
+        $hours = (int) floor($elapsed_seconds / 3600);
+        return $hours . ' hr ago';
+    }
+
+    if ($elapsed_seconds <= 7 * 86400) {
+        $days = (int) floor($elapsed_seconds / 86400);
+        return $days . ' day' . ($days === 1 ? '' : 's') . ' ago';
+    }
+
+    return date('M j, Y', $created_at);
+}
+
+function formatTaskDueDateLabel($due_date, $show_today_label = false)
+{
+    if ($due_date === null || $due_date === '') {
+        return '';
+    }
+
+    $due_timestamp = strtotime($due_date);
+    $today_timestamp = strtotime('today');
+
+    if ($show_today_label && $due_timestamp === $today_timestamp) {
+        return 'Today';
+    }
+
+    $next_week_timestamp = strtotime('+7 days', $today_timestamp);
+
+    return $due_timestamp >= $today_timestamp && $due_timestamp <= $next_week_timestamp
+        ? date('D', $due_timestamp)
+        : date('M j', $due_timestamp);
+}
+
 // First letters of a person's name, used for the round avatar bubbles.
 function initials($name)
 {
@@ -23,6 +135,24 @@ function initials($name)
     $letters = strtoupper(substr($parts[0] ?? '', 0, 1) . substr($parts[1] ?? '', 0, 1));
 
     return $letters === '' ? '?' : $letters;
+}
+
+// Render a saved profile image when available, otherwise show the user's initials.
+function userAvatarMarkup($name, $avatar, $class = 'avatar', $title = '')
+{
+    $name = (string) $name;
+    $avatar = (string) $avatar;
+    $title_attribute = $title === '' ? '' : ' title="' . e($title) . '"';
+    $avatar_path = BASE_PATH . '/uploads/' . $avatar;
+
+    if ($avatar !== '' && basename($avatar) === $avatar && is_file($avatar_path)) {
+        $avatar_url = BASE_URL . '/uploads/' . rawurlencode($avatar);
+
+        return '<img class="' . e($class) . '" src="' . e($avatar_url) . '" alt=""' . $title_attribute . '>';
+    }
+
+    return '<span class="' . e($class) . '" aria-hidden="true"' . $title_attribute . '>'
+        . e(initials($name)) . '</span>';
 }
 
 // How many submitted tasks are waiting for this reviewer; drives the sidebar badge.
@@ -126,6 +256,10 @@ function validateProject($data)
     $errors = [];
     $title = sanitize($data['title'] ?? '');
     $description = sanitize($data['description'] ?? '');
+    $color = sanitize($data['color'] ?? '');
+    $raw_due_date = $data['due_date'] ?? '';
+    $due_date = sanitize($raw_due_date);
+    $project_colors = projectColorOptions();
 
     if ($title === '') {
         $errors['title'] = 'Title is required.';
@@ -135,6 +269,20 @@ function validateProject($data)
 
     if (mb_strlen($description) > 1000) {
         $errors['description'] = 'Description must be 1000 characters or fewer.';
+    }
+
+    if (!array_key_exists($color, $project_colors)) {
+        $errors['color'] = 'Choose a valid project color.';
+    }
+
+    if (!is_scalar($raw_due_date)) {
+        $errors['due_date'] = 'Enter a valid date (YYYY-MM-DD).';
+    } elseif ($due_date !== '') {
+        $date = DateTime::createFromFormat('Y-m-d', $due_date);
+
+        if (!$date || $date->format('Y-m-d') !== $due_date) {
+            $errors['due_date'] = 'Enter a valid date (YYYY-MM-DD).';
+        }
     }
 
     return $errors;
@@ -340,6 +488,64 @@ function taskPriorities()
         'medium' => 'Medium',
         'high' => 'High',
     ];
+}
+
+// New unfinished work makes a completed project active again.
+function markProjectActive($pdo, $project_id)
+{
+    $stmt = $pdo->prepare("UPDATE projects SET status = 'active' WHERE id = ? AND status = 'completed'");
+    $stmt->execute([(int) $project_id]);
+}
+
+// Record a successful Admin override in the transaction that changes its target.
+function recordAdminOverride($pdo, $admin_id, $action, $target_type, $target_id, $project_id)
+{
+    $allowed_targets = [
+        'review_approve' => 'task',
+        'review_return' => 'task',
+        'project_complete' => 'project',
+        'project_reopen' => 'project',
+    ];
+
+    if (!isset($allowed_targets[$action]) || $allowed_targets[$action] !== $target_type) {
+        return false;
+    }
+
+    $stmt = $pdo->prepare(
+        'INSERT INTO admin_override_logs
+            (admin_id, admin_name, admin_email, `action`, target_type, target_id, project_id)
+         SELECT id, name, email, ?, ?, ?, ?
+         FROM users
+         WHERE id = ? AND role = \'admin\''
+    );
+    $stmt->execute([
+        $action,
+        $target_type,
+        (int) $target_id,
+        (int) $project_id,
+        (int) $admin_id,
+    ]);
+
+    return $stmt->rowCount() === 1;
+}
+
+// Remove stored submission files after the related database rows are deleted.
+function deleteSubmissionFiles($stored_names)
+{
+    foreach ($stored_names as $stored_name) {
+        $stored_name = (string) $stored_name;
+
+        if ($stored_name === '' || basename($stored_name) !== $stored_name) {
+            logError('Skipped an invalid stored submission file name.');
+            continue;
+        }
+
+        $path = BASE_PATH . '/uploads/submissions/' . $stored_name;
+
+        if (is_file($path) && !unlink($path)) {
+            logError('Could not delete submission file: ' . $path);
+        }
+    }
 }
 
 // Validate the shared task fields; assignees are checked separately.

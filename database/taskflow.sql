@@ -12,6 +12,7 @@ SET NAMES utf8mb4;
 -- Importing this file drops and recreates every table, resetting all database data.
 DROP TABLE IF EXISTS submission_files;
 DROP TABLE IF EXISTS submissions;
+DROP TABLE IF EXISTS admin_override_logs;
 DROP TABLE IF EXISTS comments;
 DROP TABLE IF EXISTS tasks;
 DROP TABLE IF EXISTS project_members;
@@ -36,6 +37,9 @@ CREATE TABLE projects (
     created_by INT NOT NULL,
     title VARCHAR(150) NOT NULL,
     description TEXT NULL,
+    due_date DATE NULL,
+    color VARCHAR(16) NOT NULL DEFAULT 'blue',
+    status ENUM('active', 'completed') NOT NULL DEFAULT 'active',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_projects_created_by
         FOREIGN KEY (created_by) REFERENCES users (id)
@@ -117,6 +121,7 @@ CREATE TABLE submissions (
     task_id INT NOT NULL,
     user_id INT NOT NULL,
     note VARCHAR(500) NULL,
+    status ENUM('draft', 'submitted') NOT NULL DEFAULT 'submitted',
     submitted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_submissions_task
         FOREIGN KEY (task_id) REFERENCES tasks (id)
@@ -139,8 +144,24 @@ CREATE TABLE submission_files (
         ON DELETE CASCADE
 ) ENGINE = InnoDB;
 
+CREATE TABLE admin_override_logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    admin_id INT NULL,
+    admin_name VARCHAR(100) NOT NULL,
+    admin_email VARCHAR(150) NOT NULL,
+    `action` ENUM('review_approve', 'review_return', 'project_complete', 'project_reopen') NOT NULL,
+    target_type ENUM('task', 'project') NOT NULL,
+    target_id INT UNSIGNED NOT NULL,
+    project_id INT UNSIGNED NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_admin_override_project (project_id, created_at),
+    CONSTRAINT fk_admin_override_admin
+        FOREIGN KEY (admin_id) REFERENCES users (id)
+        ON DELETE SET NULL
+) ENGINE = InnoDB;
+
 -- Seed the single admin account only. No demo users, projects, or positions.
--- The plain password for this hash is: admin123
+-- The default login is documented in README.md.
 INSERT INTO users (id, name, email, password_hash, role, avatar) VALUES
 (1, 'Alex Cruz', 'admin@taskflow.test',
  '$2y$10$kJZ1oIyPYUxnGkBWeCqgcO/8MeRMQD5gZNfCqhL6489JzyST1kQCS', 'admin', NULL);

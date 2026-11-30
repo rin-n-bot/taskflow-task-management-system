@@ -51,13 +51,7 @@ try {
     $pdo->commit();
 
     // Remove uploaded files from disk after the database delete succeeds.
-    foreach ($stored_names as $stored_name) {
-        $path = BASE_PATH . '/uploads/submissions/' . basename($stored_name);
-
-        if (is_file($path) && !unlink($path)) {
-            logError('Could not delete submission file: ' . $path);
-        }
-    }
+    deleteSubmissionFiles($stored_names);
 
     header('Location: ' . BASE_URL . '/pages/projects/index.php?msg=deleted');
     exit;

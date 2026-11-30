@@ -14,7 +14,28 @@ $statuses = taskStatuses();
 $priorities = taskPriorities();
 
 $status = sanitize($_GET['status'] ?? '');
-$priority = sanitize($_GET['priority'] ?? '');
+
+// Priority supports checking multiple boxes at once; ignore values outside the allowed list.
+$raw_priorities = $_GET['priority'] ?? [];
+
+if (!is_array($raw_priorities)) {
+    $raw_priorities = $raw_priorities === '' ? [] : [$raw_priorities];
+}
+
+$selected_priorities = [];
+
+foreach ($raw_priorities as $raw_priority) {
+    if (!is_scalar($raw_priority)) {
+        continue;
+    }
+
+    $clean_priority = sanitize((string) $raw_priority);
+
+    if (isset($priorities[$clean_priority]) && !in_array($clean_priority, $selected_priorities, true)) {
+        $selected_priorities[] = $clean_priority;
+    }
+}
+
 $project_filter = filter_var(
     $_GET['project_id'] ?? null,
     FILTER_VALIDATE_INT,
@@ -22,6 +43,16 @@ $project_filter = filter_var(
 );
 $project_id = $project_filter === false ? 0 : (int) $project_filter;
 $keyword = sanitize($_GET['keyword'] ?? '');
+$due_date = '';
+$raw_due_date = $_GET['due_date'] ?? '';
+
+if (is_string($raw_due_date) && $raw_due_date !== '') {
+    $parsed_due_date = DateTime::createFromFormat('Y-m-d', $raw_due_date);
+
+    if ($parsed_due_date !== false && $parsed_due_date->format('Y-m-d') === $raw_due_date) {
+        $due_date = $raw_due_date;
+    }
+}
 
 // The assignee filter is not offered to members.
 $assignee_id = 0;
@@ -35,13 +66,9 @@ if ($is_admin || $is_manager) {
     $assignee_id = $assignee_filter === false ? 0 : (int) $assignee_filter;
 }
 
-// Ignore filter values that are not in the allowed lists.
+// Ignore status values that are not in the allowed list.
 if (!isset($statuses[$status])) {
     $status = '';
-}
-
-if (!isset($priorities[$priority])) {
-    $priority = '';
 }
 
 // The review queue is the same list with the review filter on; it changes the page's job, not its URL.
@@ -51,122 +78,19 @@ $tasks = [];
 $projects = [];
 $members = [];
 $project_info = null;
-$project_members = [];
 $db_error = '';
-
-$errors = [];
-$quick_title = '';
-$quick_assignee = 0;
-$quick_due = '';
-
-// Quick add keeps creation inside the project the user is already looking at.
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!verifyCsrf()) {
-        $errors['general'] = 'Your session expired. Please refresh and try again.';
-    } elseif (!$is_admin && !$is_manager) {
-        // A rejected action still explains itself instead of bouncing to a "not found".
-        header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=forbidden');
-        exit;
-    } elseif (sanitize($_POST['action'] ?? '') !== 'quick_add') {
-        header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=forbidden');
-        exit;
-    } else {
-        $quick_title = sanitize($_POST['title'] ?? '');
-        $quick_due = sanitize($_POST['due_date'] ?? '');
-        $posted_assignee = filter_var(
-            $_POST['assigned_to'] ?? null,
-            FILTER_VALIDATE_INT,
-            ['options' => ['min_range' => 1]]
-        );
-        $quick_assignee = $posted_assignee === false ? 0 : (int) $posted_assignee;
-
-        $quick_project_filter = filter_var(
-            $_POST['project_id'] ?? null,
-            FILTER_VALIDATE_INT,
-            ['options' => ['min_range' => 1]]
-        );
-        $quick_project = $quick_project_filter === false ? 0 : (int) $quick_project_filter;
-
-        // A task always belongs to a project the user may manage.
-        if ($quick_project <= 0) {
-            $errors['general'] = 'Choose a project first.';
-        } else {
-            requireProjectAccess(
-                $quick_project,
-                ['admin', 'manager'],
-                '/pages/tasks/index.php?msg=notfound'
-            );
-        }
-
-        $quick_data = [
-            'project_id' => $quick_project > 0 ? $quick_project : null,
-            'title' => $quick_title,
-            'description' => '',
-            'priority' => 'medium',
-            'status' => 'todo',
-            'due_date' => $quick_due,
-        ];
-
-        $assignee_check = validateTaskAssignees($pdo, $quick_project, [$quick_assignee]);
-        $errors = array_merge($errors, validateTask($quick_data), $assignee_check['errors']);
-
-        if (empty($errors)) {
-            try {
-                $stmt = $pdo->prepare(
-                    'INSERT INTO tasks (project_id, assigned_to, created_by, title, description, priority, status, due_date)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-                );
-                $stmt->execute([
-                    $quick_project,
-                    $quick_assignee,
-                    $user_id,
-                    $quick_title,
-                    '',
-                    'medium',
-                    'todo',
-                    $quick_due,
-                ]);
-
-                $query = ['msg' => 'quick_added'];
-
-                if ($status !== '') {
-                    $query['status'] = $status;
-                }
-
-                if ($priority !== '') {
-                    $query['priority'] = $priority;
-                }
-
-                $query['project_id'] = (string) $quick_project;
-
-                if ($assignee_id > 0) {
-                    $query['assignee_id'] = (string) $assignee_id;
-                }
-
-                if ($keyword !== '') {
-                    $query['keyword'] = $keyword;
-                }
-
-                header('Location: ' . BASE_URL . '/pages/tasks/index.php?' . http_build_query($query));
-                exit;
-            } catch (PDOException $e) {
-                logError($e->getMessage());
-                $errors['general'] = 'Something went wrong. Please try again.';
-            }
-        }
-    }
-}
 
 try {
     $sql = 'SELECT t.id, t.title, t.description, t.priority, t.status, t.due_date,
                    t.created_at, t.assigned_to, t.project_id,
                    (t.due_date < CURDATE() AND t.status <> \'done\') AS is_overdue,
-                   p.title AS project_title, u.name AS assignee_name,
-                   creator.name AS creator_name,
+                   p.title AS project_title, p.color AS project_color, u.name AS assignee_name,
+                   u.avatar AS assignee_avatar,
+                   creator.name AS creator_name, creator.avatar AS creator_avatar,
                    (SELECT COUNT(*) FROM comments cm WHERE cm.task_id = t.id) AS comment_count,
                    (SELECT COUNT(*) FROM submission_files sf
                     JOIN submissions s ON s.id = sf.submission_id
-                    WHERE s.task_id = t.id) AS file_count
+                    WHERE s.task_id = t.id AND s.status = \'submitted\') AS file_count
             FROM tasks t
             JOIN projects p ON t.project_id = p.id
             JOIN users u ON t.assigned_to = u.id
@@ -189,14 +113,23 @@ try {
         $params[] = $assignee_id;
     }
 
+    if ($due_date !== '') {
+        $where[] = 't.due_date = ?';
+        $params[] = $due_date;
+    }
+
     if ($status !== '') {
         $where[] = 't.status = ?';
         $params[] = $status;
     }
 
-    if ($priority !== '') {
-        $where[] = 't.priority = ?';
-        $params[] = $priority;
+    if (!empty($selected_priorities)) {
+        $placeholders = implode(', ', array_fill(0, count($selected_priorities), '?'));
+        $where[] = 't.priority IN (' . $placeholders . ')';
+
+        foreach ($selected_priorities as $selected_priority) {
+            $params[] = $selected_priority;
+        }
     }
 
     if ($project_id > 0) {
@@ -285,19 +218,37 @@ try {
             exit;
         }
 
-        $stmt = $pdo->prepare(
-            "SELECT u.id, u.name
-             FROM project_members pm
-             JOIN users u ON u.id = pm.user_id
-             WHERE pm.project_id = ? AND pm.project_role = 'member'
-             ORDER BY u.name"
-        );
-        $stmt->execute([$project_id]);
-        $project_members = $stmt->fetchAll();
     }
 } catch (PDOException $e) {
     logError($e->getMessage());
     $db_error = 'Something went wrong. Please try again.';
+}
+
+$task_groups = [
+    'Overdue' => [],
+    'Due today' => [],
+    'Upcoming' => [],
+    'Completed' => [],
+];
+$task_summary = ['today' => 0, 'overdue' => 0, 'upcoming' => 0];
+$today = date('Y-m-d');
+
+foreach ($tasks as $task) {
+    if ($task['status'] === 'done') {
+        $task_groups['Completed'][] = $task;
+        continue;
+    }
+
+    if ((int) $task['is_overdue'] === 1) {
+        $task_groups['Overdue'][] = $task;
+        $task_summary['overdue']++;
+    } elseif ($task['due_date'] === $today) {
+        $task_groups['Due today'][] = $task;
+        $task_summary['today']++;
+    } else {
+        $task_groups['Upcoming'][] = $task;
+        $task_summary['upcoming']++;
+    }
 }
 
 $problems = [
@@ -309,33 +260,85 @@ $problems = [
     'csrf' => 'Your session expired. Please try again.',
     'forbidden' => "You don't have access to that action.",
     'review_conflict' => 'This task is no longer waiting for review.',
-    'quick_added' => 'Task added to this project.',
     'approved' => 'Task approved.',
     'returned' => 'Task returned to the member.',
 ];
 
 $code = sanitize($_GET['msg'] ?? '');
 $problem = $problems[$code] ?? '';
-$success_messages = ['created', 'updated', 'deleted', 'quick_added', 'approved', 'returned'];
+$success_messages = ['created', 'updated', 'deleted', 'approved', 'returned'];
+$admin_override_task_id = filter_var($_GET['override_task'] ?? null, FILTER_VALIDATE_INT);
+$admin_override_action = sanitize($_GET['override_action'] ?? '');
+$admin_override_errors = null;
+$admin_review_reason = '';
 
-$has_filters = $status !== '' || $priority !== ''
-    || $project_id > 0 || $assignee_id > 0 || $keyword !== '';
+if ($is_admin
+    && $is_review_queue
+    && $admin_override_task_id !== false
+    && isset($_SESSION['review_errors']['task_id'])
+    && (int) $_SESSION['review_errors']['task_id'] === (int) $admin_override_task_id
+    && ($_SESSION['review_errors']['action'] ?? '') === $admin_override_action
+    && in_array($admin_override_action, ['approve', 'return'], true)) {
+    $admin_override_errors = $_SESSION['review_errors'];
+    $admin_review_reason = $_SESSION['review_reason'] ?? '';
+    unset($_SESSION['review_errors'], $_SESSION['review_reason']);
+}
+
+$has_filters = $status !== '' || !empty($selected_priorities)
+    || $project_id > 0 || $assignee_id > 0 || $due_date !== '' || $keyword !== '';
+$active_filters = [];
+
+if ($status !== '') {
+    $active_filters[] = ['type' => 'status', 'value' => $status, 'label' => $statuses[$status]];
+}
+
+foreach ($selected_priorities as $selected_priority) {
+    $active_filters[] = ['type' => 'priority', 'value' => $selected_priority, 'label' => $priorities[$selected_priority]];
+}
+
+foreach ($projects as $project) {
+    if ((int) $project['id'] === $project_id) {
+        $active_filters[] = ['type' => 'project', 'value' => $project_id, 'label' => $project['title']];
+        break;
+    }
+}
+
+foreach ($members as $member) {
+    if ((int) $member['id'] === $assignee_id) {
+        $active_filters[] = ['type' => 'assignee', 'value' => $assignee_id, 'label' => $member['name']];
+        break;
+    }
+}
+
+if ($due_date !== '') {
+    $active_filters[] = [
+        'type' => 'due_date',
+        'value' => $due_date,
+        'label' => 'Due ' . date('M j, Y', strtotime($due_date)),
+    ];
+}
+
+if ($keyword !== '') {
+    $active_filters[] = ['type' => 'keyword', 'value' => $keyword, 'label' => $keyword];
+}
 
 $task_total = count($tasks);
 $task_total_label = $task_total === 1 ? '1 task in view' : $task_total . ' tasks in view';
+$task_context = $task_summary['today'] . ' due today · '
+    . $task_summary['overdue'] . ' overdue · '
+    . $task_summary['upcoming'] . ' upcoming';
 
 if ($is_review_queue) {
     $task_total_label = $task_total === 1 ? '1 task waiting for review' : $task_total . ' tasks waiting for review';
+    $task_context = $task_total_label;
 }
-
-$can_quick_add = $project_id > 0 && ($is_admin || $is_manager) && !$is_review_queue;
 
 // The breadcrumb carries where the user is, so the page title never has to.
 $breadcrumb = [['label' => 'Task Flow', 'url' => '/pages/dashboard.php']];
 
 if ($project_info !== null) {
     if ($is_admin || $is_manager) {
-        $breadcrumb[] = ['label' => 'Projects', 'url' => '/pages/projects/index.php'];
+        $breadcrumb[] = ['label' => $is_manager ? 'My teams' : 'Projects', 'url' => '/pages/projects/index.php'];
     }
 
     $breadcrumb[] = ['label' => $project_info['title'], 'url' => null];
@@ -345,34 +348,42 @@ if ($project_info !== null) {
 
 $breadcrumb[] = ['label' => $is_review_queue ? 'Review queue' : 'Tasks', 'url' => null];
 
-$page_title = $is_review_queue ? 'Review queue' : 'Tasks';
+$page_title = $is_review_queue ? 'Review queue' : ($role === 'member' ? 'My tasks' : 'Tasks');
+$main_class = 'task-list-page';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
 <div class="page-head">
     <div>
         <h1><?php echo e($page_title); ?></h1>
-        <p><?php echo e($task_total_label); ?></p>
+        <p><?php echo e($task_context); ?></p>
     </div>
+    <?php if ($is_manager): ?>
+        <div class="page-actions">
+            <button type="button" class="btn btn-primary" aria-haspopup="dialog" aria-controls="new-task-dialog"
+                data-action-dialog="new-task-dialog"
+                data-dialog-src="<?php echo BASE_URL; ?>/pages/tasks/create.php?modal=1<?php echo $project_id > 0 ? '&amp;project_id=' . $project_id : ''; ?>">
+                <svg class="task-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14"></path>
+                </svg>
+                New task
+            </button>
+        </div>
+    <?php endif; ?>
 </div>
 
 <?php if ($problem !== ''): ?>
     <div class="<?php echo in_array($code, $success_messages, true) ? 'alert-success' : 'alert-error'; ?>"><?php echo e($problem); ?></div>
 <?php endif; ?>
 
-<?php if (isset($errors['general'])): ?>
-    <div class="alert-error"><?php echo e($errors['general']); ?></div>
-<?php endif; ?>
-
 <?php if ($db_error !== ''): ?>
     <div class="alert-error"><?php echo e($db_error); ?></div>
 <?php endif; ?>
 
-<?php if ($project_info !== null): ?>
-    <section class="panel">
+<?php if ($project_info !== null && !$has_filters): ?>
+    <section class="task-project-header">
         <div class="panel-body">
             <div class="row">
-                <span class="avatar avatar-lg" aria-hidden="true"><?php echo e(initials($project_info['title'])); ?></span>
                 <div>
                     <h2><?php echo e($project_info['title']); ?></h2>
                     <p class="muted-text">
@@ -392,206 +403,299 @@ require_once BASE_PATH . '/includes/header.php';
     </section>
 <?php endif; ?>
 
-<?php if ($can_quick_add): ?>
-    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo (int) $project_id; ?>" class="toolbar">
-        <?php echo csrfField(); ?>
-        <input type="hidden" name="action" value="quick_add">
-        <input type="hidden" name="project_id" value="<?php echo (int) $project_id; ?>">
-
-        <div class="field<?php echo isset($errors['title']) ? ' has-error' : ''; ?>">
-            <label for="quick_title">New task</label>
-            <input type="text" id="quick_title" name="title" maxlength="150" value="<?php echo e($quick_title); ?>" placeholder="What needs doing?">
-            <?php if (isset($errors['title'])): ?>
-                <span class="error"><?php echo e($errors['title']); ?></span>
-            <?php endif; ?>
-        </div>
-
-        <div class="field<?php echo isset($errors['assigned_to']) ? ' has-error' : ''; ?>">
-            <label for="quick_assignee">Assignee</label>
-            <select id="quick_assignee" name="assigned_to">
-                <option value="0">Choose a member</option>
-                <?php foreach ($project_members as $project_member): ?>
-                    <option value="<?php echo (int) $project_member['id']; ?>" <?php echo $quick_assignee === (int) $project_member['id'] ? 'selected' : ''; ?>>
-                        <?php echo e($project_member['name']); ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-            <?php if (isset($errors['assigned_to'])): ?>
-                <span class="error"><?php echo e($errors['assigned_to']); ?></span>
-            <?php endif; ?>
-        </div>
-
-        <div class="field<?php echo isset($errors['due_date']) ? ' has-error' : ''; ?>">
-            <label for="quick_due">Due date</label>
-            <input type="date" id="quick_due" name="due_date" value="<?php echo e($quick_due); ?>">
-            <?php if (isset($errors['due_date'])): ?>
-                <span class="error"><?php echo e($errors['due_date']); ?></span>
-            <?php endif; ?>
-        </div>
-
-        <button type="submit" class="btn btn-primary">Add task</button>
-    </form>
-<?php endif; ?>
-
-<form method="get" action="<?php echo BASE_URL; ?>/pages/tasks/index.php" class="toolbar">
-    <div class="field">
-        <label for="status">Status</label>
-        <select id="status" name="status">
-            <option value="">All statuses</option>
-            <?php foreach ($statuses as $value => $label): ?>
-                <option value="<?php echo e($value); ?>" <?php echo $status === $value ? 'selected' : ''; ?>>
-                    <?php echo e($label); ?>
-                </option>
-            <?php endforeach; ?>
-        </select>
-    </div>
-
-    <div class="field">
-        <label for="priority">Priority</label>
-        <select id="priority" name="priority">
-            <option value="">All priorities</option>
-            <?php foreach ($priorities as $value => $label): ?>
-                <option value="<?php echo e($value); ?>" <?php echo $priority === $value ? 'selected' : ''; ?>>
-                    <?php echo e($label); ?>
-                </option>
-            <?php endforeach; ?>
-        </select>
-    </div>
-
-    <div class="field">
-        <label for="project_id">Project</label>
-        <select id="project_id" name="project_id">
-            <option value="0">All projects</option>
-            <?php foreach ($projects as $project): ?>
-                <option value="<?php echo (int) $project['id']; ?>" <?php echo $project_id === (int) $project['id'] ? 'selected' : ''; ?>>
-                    <?php echo e($project['title']); ?>
-                </option>
-            <?php endforeach; ?>
-        </select>
-    </div>
-
-    <?php if ($is_admin || $is_manager): ?>
-        <div class="field">
-            <label for="assignee_id">Assignee</label>
-            <select id="assignee_id" name="assignee_id">
-                <option value="0">All members</option>
-                <?php foreach ($members as $member): ?>
-                    <option value="<?php echo (int) $member['id']; ?>" <?php echo $assignee_id === (int) $member['id'] ? 'selected' : ''; ?>>
-                        <?php echo e($member['name']); ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-    <?php endif; ?>
-
-    <div class="field">
-        <label for="keyword">Keyword</label>
-        <input type="text" id="keyword" name="keyword" value="<?php echo e($keyword); ?>">
-    </div>
-
-    <button type="submit" class="btn btn-primary">Filter</button>
-    <?php if ($has_filters): ?>
-        <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">Clear</a>
-    <?php endif; ?>
-</form>
-
-<?php if ($db_error === '' && empty($tasks)): ?>
-    <p class="empty"><?php echo $is_review_queue ? 'Nothing is waiting for review.' : 'No tasks found.'; ?></p>
-<?php elseif (!empty($tasks)): ?>
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Title</th>
-                <?php if ($project_id === 0): ?>
-                    <th>Project</th>
-                <?php endif; ?>
-                <th>Assignee</th>
-                <th>Created by</th>
-                <th>Priority</th>
-                <th>Status</th>
-                <th>Due date</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php foreach ($tasks as $task): ?>
-                <tr>
-                    <td>
-                        <?php echo e($task['title']); ?>
-                        <?php if ($task['meta_label'] !== ''): ?>
-                            <div class="muted-text"><?php echo e($task['meta_label']); ?></div>
-                        <?php endif; ?>
-                    </td>
-                    <?php if ($project_id === 0): ?>
-                        <td><?php echo e($task['project_title']); ?></td>
-                    <?php endif; ?>
-                    <td>
-                        <span class="row">
-                            <span class="avatar" aria-hidden="true"><?php echo e(initials($task['assignee_name'])); ?></span>
-                            <span><?php echo e($task['assignee_name']); ?></span>
-                        </span>
-                    </td>
-                    <td>
-                        <?php if ($task['creator_name'] === null): ?>
-                            &mdash;
-                        <?php else: ?>
-                            <span class="row">
-                                <span class="avatar" aria-hidden="true"><?php echo e(initials($task['creator_name'])); ?></span>
-                                <span><?php echo e($task['creator_name']); ?></span>
-                            </span>
-                        <?php endif; ?>
-                    </td>
-                    <td>
-                        <span class="badge-<?php echo e($task['priority']); ?>">
-                            <?php echo e($priorities[$task['priority']]); ?>
-                        </span>
-                    </td>
-                    <td>
-                        <span class="badge-<?php echo e(str_replace('_', '-', $task['status'])); ?>">
-                            <?php echo e($statuses[$task['status']]); ?>
-                        </span>
-                    </td>
-                    <td<?php echo (int) $task['is_overdue'] === 1 ? ' class="is-overdue"' : ''; ?>>
-                        <?php echo e(date('M j, Y', strtotime($task['due_date']))); ?>
-                    </td>
-                    <td>
-                        <?php if ($is_review_queue): ?>
-                            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php">
-                                <?php echo csrfField(); ?>
-                                <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
-                                <input type="hidden" name="action" value="approve">
-                                <input type="hidden" name="return" value="queue">
-                                <button type="submit" class="btn btn-primary">Approve</button>
-                            </form>
-                            <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">Open</a>
-                        <?php endif; ?>
-                        <button type="button" class="btn" aria-label="Open actions for <?php echo e($task['title']); ?>" aria-haspopup="dialog" aria-controls="task-actions-<?php echo (int) $task['id']; ?>" data-action-dialog="task-actions-<?php echo (int) $task['id']; ?>">&#8942;</button>
-                        <dialog id="task-actions-<?php echo (int) $task['id']; ?>" aria-labelledby="task-actions-title-<?php echo (int) $task['id']; ?>">
-                            <div>
-                                <header>
-                                    <h2 id="task-actions-title-<?php echo (int) $task['id']; ?>">Task actions</h2>
-                                    <form method="dialog">
-                                        <button type="submit" class="btn" aria-label="Close actions">&times;</button>
-                                    </form>
-                                </header>
-                                <p><?php echo e($task['title']); ?></p>
-                                <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">View</a>
-                                <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo (int) $task['project_id']; ?>">Team</a>
-                                <?php if ($is_admin || $is_manager): ?>
-                                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>">Edit</a>
-                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/delete.php" onsubmit="return confirm('Delete this task and its related submissions and comments?');">
-                                        <?php echo csrfField(); ?>
-                                        <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
-                                        <button type="submit" class="btn btn-danger">Delete</button>
-                                    </form>
-                                <?php endif; ?>
+<section class="task-list-view" aria-label="Task list">
+    <form method="get" action="<?php echo BASE_URL; ?>/pages/tasks/index.php" class="toolbar task-toolbar">
+        <label class="task-search-control" for="keyword">
+            <span class="task-search-icon" aria-hidden="true"></span>
+            <input class="task-search-input" type="search" id="keyword" name="keyword" value="<?php echo e($keyword); ?>" placeholder="Search tasks">
+        </label>
+        <details class="task-filter">
+            <summary class="btn">
+                <svg class="task-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 5h16l-6.5 7.2V19l-3 1v-7.8L4 5Z"></path>
+                </svg>
+                Filter
+            </summary>
+            <div class="task-filter-popover">
+                <p class="task-filter-title">Filter by</p>
+                <div class="task-filter-grid">
+                    <div class="field">
+                        <span>Status</span>
+                        <div class="row task-status-filter-options">
+                            <label class="task-status-filter-option is-all"><input type="radio" name="status" value="" <?php echo $status === '' ? 'checked' : ''; ?>> All</label>
+                            <?php foreach ($statuses as $value => $label): ?>
+                                <label class="task-status-filter-option">
+                                    <input type="radio" name="status" value="<?php echo e($value); ?>" <?php echo $status === $value ? 'checked' : ''; ?>>
+                                    <span class="task-status-mark task-status-mark-<?php echo e(str_replace('_', '-', $value)); ?>" aria-hidden="true"></span>
+                                    <span><?php echo e($label); ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <span>Priority</span>
+                        <div class="row task-priority-filter-options">
+                            <?php foreach ($priorities as $value => $label): ?>
+                                <label>
+                                    <input type="checkbox" name="priority[]" value="<?php echo e($value); ?>" <?php echo in_array($value, $selected_priorities, true) ? 'checked' : ''; ?>>
+                                    <span class="task-priority-mark task-priority-mark-<?php echo e($value); ?>" aria-hidden="true"><i></i><i></i><i></i></span>
+                                    <span><?php echo e($label); ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <div class="task-filter-select-row">
+                        <div class="field">
+                            <label for="project_id">Project</label>
+                            <select id="project_id" name="project_id">
+                                <option value="0">All projects</option>
+                                <?php foreach ($projects as $project): ?>
+                                    <option value="<?php echo (int) $project['id']; ?>" <?php echo $project_id === (int) $project['id'] ? 'selected' : ''; ?>><?php echo e($project['title']); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <?php if ($is_admin || $is_manager): ?>
+                            <div class="field">
+                                <label for="assignee_id">Assignee</label>
+                                <select id="assignee_id" name="assignee_id">
+                                    <option value="0">All members</option>
+                                    <?php foreach ($members as $member): ?>
+                                        <option value="<?php echo (int) $member['id']; ?>" <?php echo $assignee_id === (int) $member['id'] ? 'selected' : ''; ?>><?php echo e($member['name']); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
                             </div>
-                        </dialog>
-                    </td>
-                </tr>
+                        <?php endif; ?>
+                        <div class="field">
+                            <label for="due_date">Due date</label>
+                            <input id="due_date" type="date" name="due_date" value="<?php echo e($due_date); ?>">
+                        </div>
+                        <button type="submit" class="btn btn-primary task-filter-apply">Apply filters</button>
+                    </div>
+                </div>
+            </div>
+        </details>
+        <?php foreach ($active_filters as $active_filter): ?>
+            <?php
+            $remaining_filter_params = [];
+
+            if ($keyword !== '' && $active_filter['type'] !== 'keyword') {
+                $remaining_filter_params['keyword'] = $keyword;
+            }
+
+            if ($status !== '' && $active_filter['type'] !== 'status') {
+                $remaining_filter_params['status'] = $status;
+            }
+
+            $remaining_priorities = [];
+
+            foreach ($selected_priorities as $selected_priority) {
+                if ($active_filter['type'] !== 'priority' || $active_filter['value'] !== $selected_priority) {
+                    $remaining_priorities[] = $selected_priority;
+                }
+            }
+
+            if (!empty($remaining_priorities)) {
+                $remaining_filter_params['priority'] = $remaining_priorities;
+            }
+
+            if ($project_id > 0 && $active_filter['type'] !== 'project') {
+                $remaining_filter_params['project_id'] = $project_id;
+            }
+
+            if ($assignee_id > 0 && $active_filter['type'] !== 'assignee') {
+                $remaining_filter_params['assignee_id'] = $assignee_id;
+            }
+
+            if ($due_date !== '' && $active_filter['type'] !== 'due_date') {
+                $remaining_filter_params['due_date'] = $due_date;
+            }
+
+            $remove_filter_url = BASE_URL . '/pages/tasks/index.php';
+
+            if (!empty($remaining_filter_params)) {
+                $remove_filter_url .= '?' . http_build_query($remaining_filter_params);
+            }
+            ?>
+            <a class="task-active-filter" href="<?php echo e($remove_filter_url); ?>" aria-label="Remove filter: <?php echo e($active_filter['label']); ?>">
+                <span><?php echo e($active_filter['label']); ?></span>
+                <span class="task-active-filter-remove" aria-hidden="true">&times;</span>
+            </a>
+        <?php endforeach; ?>
+    </form>
+
+    <div class="task-list-main">
+        <?php if ($db_error === '' && empty($tasks)): ?>
+                        <p class="empty"><?php echo emptyStateIconMarkup(); ?><?php echo $is_review_queue ? 'Nothing is waiting for review.' : 'No tasks found.'; ?></p>
+        <?php elseif (!empty($tasks)): ?>
+            <?php
+            $task_table_class = 'task-list-table';
+            $task_table_class .= $project_id === 0 ? ' has-project-column' : ' is-project-filtered';
+            $task_table_class .= $is_review_queue ? ' is-review-queue' : '';
+            $task_table_class .= $role === 'member' ? ' is-member' : '';
+            $task_table_class .= $is_manager ? ' is-manager' : '';
+            ?>
+            <div class="<?php echo e($task_table_class); ?>" role="table" aria-label="Tasks">
+                <div class="task-list-columns" role="row">
+                    <span role="columnheader">Task</span>
+                    <span role="columnheader">Status</span>
+                    <?php if ($role !== 'member'): ?>
+                        <span role="columnheader">Assignee</span>
+                    <?php endif; ?>
+                    <?php if ($is_admin): ?>
+                        <span role="columnheader">Created by</span>
+                    <?php endif; ?>
+                    <span role="columnheader">Priority</span>
+                    <span role="columnheader">Due date</span>
+                    <?php if ($project_id === 0): ?>
+                        <span role="columnheader">Project</span>
+                    <?php endif; ?>
+                    <span role="columnheader" class="task-list-actions-heading sr-only">Actions</span>
+                </div>
+            <?php $first_task_group = true; ?>
+            <?php foreach ($task_groups as $group_label => $group_tasks): ?>
+                <?php if (!empty($group_tasks)): ?>
+                    <details class="task-group" role="rowgroup" <?php echo $first_task_group || $group_label !== 'Completed' ? 'open' : ''; ?>>
+                        <summary class="task-group-heading" role="row">
+                            <span class="task-group-icon<?php echo $group_label === 'Overdue' ? ' task-group-icon-overdue' : ''; ?><?php echo $group_label === 'Due today' ? ' task-group-icon-today' : ''; ?><?php echo $group_label === 'Completed' ? ' task-group-icon-completed' : ''; ?>" aria-hidden="true">
+                                <?php if ($group_label === 'Completed'): ?>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM8.5 12l2.2 2.2 4.8-4.8"/></svg>
+                                <?php else: ?>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v15H4zM8 3v6M16 3v6M4 11h16"/></svg>
+                                <?php endif; ?>
+                            </span>
+                            <span role="cell" class="task-group-label"><?php echo e($group_label); ?></span>
+                            <span role="cell" class="task-group-count"><?php echo count($group_tasks); ?></span>
+                        </summary>
+                        <div class="task-list-rows" role="rowgroup">
+                            <?php foreach ($group_tasks as $task): ?>
+                                <div class="task-list-row" role="row" tabindex="0" aria-label="Open task details: <?php echo e($task['title']); ?>">
+                                    <div class="task-list-cell task-title-cell" role="cell">
+                                        <span class="task-row-id">#<?php echo (int) $task['id']; ?></span>
+                                        <a class="task-title-link<?php echo $task['status'] === 'done' ? ' is-completed' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>" aria-haspopup="dialog" aria-controls="task-view-dialog" data-action-dialog="task-view-dialog" data-dialog-src="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>&amp;modal=1"><?php echo e($task['title']); ?></a>
+                                        <?php if ($task['meta_label'] !== ''): ?>
+                                            <span class="task-row-meta"><?php echo e($task['meta_label']); ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="task-list-cell task-status-cell" role="cell">
+                                        <span class="task-status-mark task-status-mark-<?php echo e(str_replace('_', '-', $task['status'])); ?>" aria-hidden="true"></span>
+                                        <span><?php echo e($statuses[$task['status']]); ?></span>
+                                    </div>
+                                    <?php if ($role !== 'member'): ?>
+                                        <div class="task-list-cell task-person-cell" role="cell">
+                                            <?php echo userAvatarMarkup($task['assignee_name'], $task['assignee_avatar']); ?>
+                                            <span><?php echo e($task['assignee_name']); ?></span>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if ($is_admin): ?>
+                                        <div class="task-list-cell task-creator-cell" role="cell">
+                                            <?php if ($task['creator_name'] === null): ?>
+                                                &mdash;
+                                            <?php else: ?>
+                                                <?php echo userAvatarMarkup($task['creator_name'], $task['creator_avatar']); ?>
+                                                <span><?php echo e($task['creator_name']); ?></span>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endif; ?>
+                                    <div class="task-list-cell task-priority-cell" role="cell">
+                                        <span class="task-priority-mark task-priority-mark-<?php echo e($task['priority']); ?>" aria-hidden="true"><i></i><i></i><i></i></span>
+                                        <span><?php echo e($priorities[$task['priority']]); ?></span>
+                                    </div>
+                                    <div class="task-list-cell task-due-cell<?php echo (int) $task['is_overdue'] === 1 ? ' is-overdue' : ''; ?>" role="cell">
+                                        <span class="task-date-mark" aria-hidden="true"></span>
+                                        <span><?php echo e(date('M j, Y', strtotime($task['due_date']))); ?></span>
+                                    </div>
+                                    <?php if ($project_id === 0): ?>
+                                        <div class="task-list-cell task-project-cell" role="cell">
+                                            <span class="task-project-dot <?php echo e(getProjectColorClass($task['project_color'])); ?>" aria-hidden="true"></span>
+                                            <span><?php echo e($task['project_title']); ?></span>
+                                        </div>
+                                    <?php endif; ?>
+                                    <div class="task-list-cell task-action-cell" role="cell">
+                                        <?php if ($is_review_queue): ?>
+                                            <?php if ($is_manager): ?>
+                                                <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php">
+                                                    <?php echo csrfField(); ?>
+                                                    <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
+                                                    <input type="hidden" name="action" value="approve">
+                                                    <input type="hidden" name="return" value="queue">
+                                                    <button type="submit" class="btn btn-primary">
+                                                        <svg class="task-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                            <path d="m5 12 4 4L19 6"></path>
+                                                        </svg>
+                                                        Approve
+                                                    </button>
+                                                </form>
+                                            <?php endif; ?>
+                                        <?php endif; ?>
+                                        <?php if (!$is_admin): ?>
+                                            <button type="button" class="btn task-action-trigger" aria-label="Open actions for <?php echo e($task['title']); ?>" aria-haspopup="dialog" aria-controls="task-actions-<?php echo (int) $task['id']; ?>" data-action-dialog="task-actions-<?php echo (int) $task['id']; ?>">&#8942;</button>
+                                            <dialog class="task-action-dialog" id="task-actions-<?php echo (int) $task['id']; ?>" aria-labelledby="task-actions-title-<?php echo (int) $task['id']; ?>">
+                                                <div>
+                                                    <header>
+                                                        <h2 id="task-actions-title-<?php echo (int) $task['id']; ?>">Task actions</h2>
+                                                        <form method="dialog">
+                                                            <button type="submit" class="btn" aria-label="Close actions">&times;</button>
+                                                        </form>
+                                                    </header>
+                                                    <p><?php echo e($task['title']); ?></p>
+                                                    <div class="page-actions">
+                                                        <?php if ($role === 'member' && $task['status'] === 'todo'): ?>
+                                                            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">
+                                                                <?php echo csrfField(); ?>
+                                                                <input type="hidden" name="action" value="start">
+                                                                <button type="submit" class="btn btn-primary">Start task</button>
+                                                            </form>
+                                                        <?php elseif ($role === 'member' && $task['status'] === 'in_progress'): ?>
+                                                            <a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/tasks/submit.php?id=<?php echo (int) $task['id']; ?>">Submit work</a>
+                                                        <?php elseif ($is_manager): ?>
+                                                            <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>">Edit</a>
+                                                            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/delete.php" onsubmit="return confirm('Delete this task and its related submissions and comments?');">
+                                                                <?php echo csrfField(); ?>
+                                                                <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
+                                                                <button type="submit" class="btn btn-danger">Delete</button>
+                                                            </form>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                </div>
+                                            </dialog>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </details>
+                    <?php $first_task_group = false; ?>
+                <?php endif; ?>
             <?php endforeach; ?>
-        </tbody>
-    </table>
+            </div>
+        <?php endif; ?>
+    </div>
+
+</section>
+
+<?php require BASE_PATH . '/includes/task_view_dialog.php'; ?>
+
+<?php if ($is_admin): ?>
+    <dialog class="task-action-dialog task-override-dialog" id="admin-review-override-dialog" aria-labelledby="admin-review-override-title"<?php echo is_array($admin_override_errors) ? ' data-open-on-load' : ''; ?>>
+        <div>
+            <header>
+                <h2 id="admin-review-override-title" data-override-title><?php echo $admin_override_action === 'return' ? 'Return work as Admin?' : 'Approve work as Admin?'; ?></h2>
+            </header>
+            <p data-override-notice><?php echo $admin_override_action === 'return' ? 'This action will be recorded in the Admin override log. The return note is shared with the member.' : 'This approval will be recorded in the Admin override log.'; ?></p>
+            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php" data-admin-review-form>
+                <?php echo csrfField(); ?>
+                <input type="hidden" name="id" value="<?php echo isset($admin_override_task_id) ? (int) $admin_override_task_id : ''; ?>">
+                <input type="hidden" name="action" value="<?php echo e($admin_override_action ?? 'approve'); ?>">
+                <input type="hidden" name="return" value="queue">
+                <input type="hidden" name="reason" value="<?php echo e($admin_review_reason); ?>">
+                <?php if (is_array($admin_override_errors) && isset($admin_override_errors['reason'])): ?><span class="error"><?php echo e($admin_override_errors['reason']); ?></span><?php endif; ?>
+                <div class="page-actions">
+                    <button type="button" class="btn" data-dialog-close>Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-override-submit><?php echo $admin_override_action === 'return' ? 'Return to member' : 'Approve work'; ?></button>
+                </div>
+            </form>
+        </div>
+    </dialog>
 <?php endif; ?>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

@@ -26,10 +26,12 @@ if ($id <= 0) {
 }
 
 $task_id = 0;
+$is_modal_return = sanitize($_POST['return'] ?? '') === 'modal';
 
 try {
     $stmt = $pdo->prepare(
-        "SELECT c.task_id, c.user_id, t.project_id, t.assigned_to,
+        "SELECT c.task_id, c.user_id, commenter.role AS commenter_role,
+                t.project_id, t.assigned_to,
                 CASE
                     WHEN viewer.role = 'admin' THEN 'admin'
                     WHEN pm.project_role = 'manager' THEN 'manager'
@@ -38,6 +40,7 @@ try {
                 END AS access_role
          FROM comments c
          JOIN tasks t ON t.id = c.task_id
+         JOIN users commenter ON commenter.id = c.user_id
          JOIN users viewer ON viewer.id = ?
          LEFT JOIN project_members pm
             ON pm.project_id = t.project_id AND pm.user_id = viewer.id
@@ -57,29 +60,33 @@ try {
     }
 
     $task_id = (int) $comment['task_id'];
+    $view_url = BASE_URL . '/pages/tasks/view.php?id=' . $task_id
+        . ($is_modal_return ? '&modal=1' : '');
     $access = $comment['access_role'];
 
-    // Admins may delete any comment, managers any in their projects,
-    // and members only their own.
+    // Managers cannot delete admin comments; members may delete only their own.
     $allowed = $access === 'admin'
-        || $access === 'manager'
+        || ($access === 'manager'
+            && ((int) $comment['user_id'] === $user_id || $comment['commenter_role'] === 'member'))
         || ($access === 'member' && (int) $comment['user_id'] === $user_id);
 
     if (!$allowed) {
-        header('Location: ' . BASE_URL . '/pages/tasks/view.php?id=' . $task_id . '&msg=forbidden');
+        header('Location: ' . $view_url . '&msg=forbidden');
         exit;
     }
 
     $stmt = $pdo->prepare('DELETE FROM comments WHERE id = ?');
     $stmt->execute([$id]);
 
-    header('Location: ' . BASE_URL . '/pages/tasks/view.php?id=' . $task_id . '&msg=comment_deleted');
+    header('Location: ' . $view_url . '&msg=comment_deleted');
     exit;
 } catch (PDOException $e) {
     logError($e->getMessage());
 
     if ($task_id > 0) {
-        header('Location: ' . BASE_URL . '/pages/tasks/view.php?id=' . $task_id . '&msg=db');
+        $view_url = BASE_URL . '/pages/tasks/view.php?id=' . $task_id
+            . ($is_modal_return ? '&modal=1' : '');
+        header('Location: ' . $view_url . '&msg=db');
     } else {
         header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=db');
     }

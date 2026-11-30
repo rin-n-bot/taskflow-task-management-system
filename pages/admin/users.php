@@ -10,9 +10,25 @@ $own_id = (int) $_SESSION['user_id'];
 $errors = [];
 $notice = '';
 $problem = '';
+$db_error = '';
 $users = [];
+$roles = ['admin' => 'Admin', 'manager' => 'Manager', 'member' => 'Member'];
+$create_name = '';
+$create_email = '';
+$create_role = 'member';
+$role_filter = sanitize($_GET['role'] ?? 'all');
+$role_filters = array_merge(['all'], array_keys($roles));
+$search_query = sanitize($_GET['q'] ?? '');
 
-// Handle role change and delete (both POST, same page).
+if (!in_array($role_filter, $role_filters, true)) {
+    $role_filter = 'all';
+}
+
+$search_query = function_exists('mb_substr')
+    ? mb_substr($search_query, 0, 150)
+    : substr($search_query, 0, 150);
+
+// Handle account creation, role changes, and deletions (all POST, same page).
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrf()) {
         header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=csrf_failed');
@@ -20,47 +36,123 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $action = sanitize($_POST['action'] ?? '');
-    $target_id = (int) ($_POST['user_id'] ?? 0);
+    $target_filter = filter_var(
+        $_POST['user_id'] ?? null,
+        FILTER_VALIDATE_INT,
+        ['options' => ['min_range' => 1]]
+    );
+    $target_id = $target_filter === false ? 0 : (int) $target_filter;
 
-    if ($action === 'change_role') {
-        $new_role = sanitize($_POST['role'] ?? '');
+    if ($action === 'create_user') {
+        $create_name = sanitize($_POST['name'] ?? '');
+        $create_email = sanitize($_POST['email'] ?? '');
+        $create_role = sanitize($_POST['role'] ?? '');
+        $errors = validateUser($_POST);
 
-        if ($target_id <= 0) {
-            $errors['general'] = 'Invalid user.';
-        } elseif ($target_id === $own_id) {
-            $errors['general'] = 'You cannot change your own role.';
-        } elseif (!in_array($new_role, ['admin', 'manager', 'member'], true)) {
-            $errors['general'] = 'Invalid role.';
-        } else {
-            // A user who belongs to a project cannot have their role changed.
-            $member_stmt = $pdo->prepare('SELECT user_id FROM project_members WHERE user_id = ? LIMIT 1');
-            $member_stmt->execute([$target_id]);
-            if ($member_stmt->fetch() !== false) {
-                $errors['general'] = 'Cannot change the role of a user who belongs to a project.';
-            } else {
-                try {
-                    $stmt = $pdo->prepare('UPDATE users SET role = ? WHERE id = ?');
-                    $stmt->execute([$new_role, $target_id]);
+        if (!array_key_exists($create_role, $roles)) {
+            $errors['role'] = 'Choose a valid role.';
+        }
 
-                    if ($stmt->rowCount() === 0) {
-                        // MySQL reports zero changed rows when the user already has this role.
-                        $check_stmt = $pdo->prepare('SELECT id FROM users WHERE id = ?');
-                        $check_stmt->execute([$target_id]);
+        if (empty($errors)) {
+            try {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)'
+                );
+                $stmt->execute([
+                    $create_name,
+                    $create_email,
+                    password_hash((string) $_POST['password'], PASSWORD_DEFAULT),
+                    $create_role,
+                ]);
 
-                        if ($check_stmt->fetch() === false) {
-                            header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=notfound');
-                        } else {
-                            header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=role_unchanged');
-                        }
-                        exit;
-                    }
-
-                    header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=role_changed');
-                    exit;
-                } catch (PDOException $e) {
+                header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=user_created');
+                exit;
+            } catch (PDOException $e) {
+                if ($e->getCode() === '23000') {
+                    $errors['email'] = 'An account with this email already exists.';
+                } else {
                     logError($e->getMessage());
                     $errors['general'] = 'Something went wrong. Please try again.';
                 }
+            }
+        }
+    } elseif ($action === 'save_roles') {
+        $submitted_roles = $_POST['roles'] ?? [];
+        $role_changes = [];
+
+        if (!is_array($submitted_roles)) {
+            $errors['general'] = 'Invalid role update.';
+        } else {
+            try {
+                $target_stmt = $pdo->prepare(
+                    'SELECT id, role,
+                            EXISTS (SELECT 1 FROM project_members pm WHERE pm.user_id = users.id) AS is_project_member
+                     FROM users
+                     WHERE id = ?'
+                );
+
+                foreach ($submitted_roles as $user_id_input => $new_role_input) {
+                    $target_filter = filter_var(
+                        $user_id_input,
+                        FILTER_VALIDATE_INT,
+                        ['options' => ['min_range' => 1]]
+                    );
+                    $target_id = $target_filter === false ? 0 : (int) $target_filter;
+                    $new_role = sanitize($new_role_input);
+
+                    if ($target_id <= 0 || !array_key_exists($new_role, $roles)) {
+                        $errors['general'] = 'Invalid role update.';
+                        break;
+                    }
+
+                    $target_stmt->execute([$target_id]);
+                    $target_user = $target_stmt->fetch();
+
+                    if (!$target_user) {
+                        $errors['general'] = 'One or more users could not be found.';
+                        break;
+                    }
+
+                    if ($target_user['role'] === $new_role) {
+                        continue;
+                    }
+
+                    if ($target_id === $own_id) {
+                        $errors['general'] = 'You cannot change your own role.';
+                        break;
+                    }
+
+                    if ((int) $target_user['is_project_member'] === 1) {
+                        $errors['general'] = 'Cannot change the role of a user who belongs to a project.';
+                        break;
+                    }
+
+                    $role_changes[] = ['user_id' => $target_id, 'role' => $new_role];
+                }
+
+                if (!isset($errors['general']) && empty($role_changes)) {
+                    header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=role_unchanged');
+                    exit;
+                }
+
+                if (!isset($errors['general'])) {
+                    $pdo->beginTransaction();
+                    $update_stmt = $pdo->prepare('UPDATE users SET role = ? WHERE id = ?');
+
+                    foreach ($role_changes as $role_change) {
+                        $update_stmt->execute([$role_change['role'], $role_change['user_id']]);
+                    }
+
+                    $pdo->commit();
+                    header('Location: ' . BASE_URL . '/pages/admin/users.php?msg=role_changed');
+                    exit;
+                }
+            } catch (PDOException $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                logError($e->getMessage());
+                $errors['general'] = 'Something went wrong. Please try again.';
             }
         }
     } elseif ($action === 'delete_user') {
@@ -83,9 +175,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (PDOException $e) {
                 logError($e->getMessage());
 
-                // FK constraint: user still owns tasks or projects.
+                // FK constraint: user still owns tasks, projects, memberships, or submissions.
                 if ($e->getCode() === '23000') {
-                    $errors['general'] = 'Reassign or delete this user\'s tasks and projects first.';
+                    $errors['general'] = 'Reassign or delete this user\'s tasks, projects, project memberships, and submissions first.';
                 } else {
                     $errors['general'] = 'Something went wrong. Please try again.';
                 }
@@ -95,20 +187,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 try {
-    $stmt = $pdo->query(
-        'SELECT id, name, email, role, created_at
-         FROM users
-         ORDER BY id'
-    );
+    $sql = 'SELECT id, name, email, role, avatar, created_at,
+                   EXISTS (SELECT 1 FROM project_members pm WHERE pm.user_id = users.id) AS is_project_member
+            FROM users';
+    $conditions = [];
+    $params = [];
+
+    if ($role_filter !== 'all') {
+        $conditions[] = 'role = ?';
+        $params[] = $role_filter;
+    }
+
+    if ($search_query !== '') {
+        $conditions[] = '(name LIKE ? OR email LIKE ?)';
+        $search_pattern = '%' . $search_query . '%';
+        $params[] = $search_pattern;
+        $params[] = $search_pattern;
+    }
+
+    if (!empty($conditions)) {
+        $sql .= ' WHERE ' . implode(' AND ', $conditions);
+    }
+
+    $sql .= ' ORDER BY id';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
     $users = $stmt->fetchAll();
 } catch (PDOException $e) {
     logError($e->getMessage());
+    $db_error = 'Something went wrong. Please try again.';
     $users = [];
 }
 
-$roles = ['admin' => 'Admin', 'manager' => 'Manager', 'member' => 'Member'];
-
 $notices = [
+    'user_created' => 'User created.',
     'role_changed' => 'Role updated.',
     'role_unchanged' => 'This user already has that role.',
     'user_deleted' => 'User deleted.',
@@ -119,7 +231,7 @@ $problems = [
     'notfound' => 'User not found.',
 ];
 
-$code = $_GET['msg'] ?? '';
+$code = sanitize($_GET['msg'] ?? '');
 $notice = $notices[$code] ?? '';
 $problem = $problems[$code] ?? '';
 
@@ -130,7 +242,6 @@ require_once BASE_PATH . '/includes/header.php';
 <div class="page-head">
     <div>
         <h1>Users</h1>
-        <p>Everyone with an account, and the role they hold.</p>
     </div>
 </div>
 
@@ -146,17 +257,83 @@ require_once BASE_PATH . '/includes/header.php';
     <div class="alert-error"><?php echo e($errors['general']); ?></div>
 <?php endif; ?>
 
-<?php if (empty($users)): ?>
-    <p class="empty">No users found.</p>
+<?php if ($db_error !== ''): ?>
+    <div class="alert-error"><?php echo e($db_error); ?></div>
 <?php else: ?>
-    <table class="table">
+    <section class="panel">
+        <div class="panel-head"><h2>Create user</h2></div>
+        <div class="panel-body">
+            <form method="post" action="<?php echo BASE_URL; ?>/pages/admin/users.php">
+                <?php echo csrfField(); ?>
+                <input type="hidden" name="action" value="create_user">
+                <div class="field<?php echo isset($errors['name']) ? ' has-error' : ''; ?>">
+                    <label for="new-user-name">Name</label>
+                    <input id="new-user-name" type="text" name="name" maxlength="100" value="<?php echo e($create_name); ?>" required>
+                    <?php if (isset($errors['name'])): ?><span class="error"><?php echo e($errors['name']); ?></span><?php endif; ?>
+                </div>
+                <div class="field<?php echo isset($errors['email']) ? ' has-error' : ''; ?>">
+                    <label for="new-user-email">Email</label>
+                    <input id="new-user-email" type="email" name="email" maxlength="150" value="<?php echo e($create_email); ?>" required>
+                    <?php if (isset($errors['email'])): ?><span class="error"><?php echo e($errors['email']); ?></span><?php endif; ?>
+                </div>
+                <div class="field<?php echo isset($errors['password']) ? ' has-error' : ''; ?>">
+                    <label for="new-user-password">Temporary password</label>
+                    <input id="new-user-password" type="password" name="password" minlength="8" required>
+                    <?php if (isset($errors['password'])): ?><span class="error"><?php echo e($errors['password']); ?></span><?php endif; ?>
+                </div>
+                <div class="field<?php echo isset($errors['confirm']) ? ' has-error' : ''; ?>">
+                    <label for="new-user-confirm">Confirm password</label>
+                    <input id="new-user-confirm" type="password" name="confirm" minlength="8" required>
+                    <?php if (isset($errors['confirm'])): ?><span class="error"><?php echo e($errors['confirm']); ?></span><?php endif; ?>
+                </div>
+                <div class="field<?php echo isset($errors['role']) ? ' has-error' : ''; ?>">
+                    <label for="new-user-role">Role</label>
+                    <select id="new-user-role" name="role" required>
+                        <?php foreach ($roles as $value => $label): ?>
+                            <option value="<?php echo e($value); ?>" <?php echo $create_role === $value ? 'selected' : ''; ?>><?php echo e($label); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <?php if (isset($errors['role'])): ?><span class="error"><?php echo e($errors['role']); ?></span><?php endif; ?>
+                </div>
+                <button type="submit" class="btn btn-primary">Create user</button>
+            </form>
+        </div>
+    </section>
+
+    <div class="user-list-toolbar">
+        <form class="toolbar task-toolbar user-search-form" method="get" action="<?php echo BASE_URL; ?>/pages/admin/users.php">
+            <label class="task-search-control user-search-control">
+                <span class="task-search-icon" aria-hidden="true"></span>
+                <input class="task-search-input" type="search" name="q" value="<?php echo e($search_query); ?>" placeholder="Search users" aria-label="Search users by name or email">
+            </label>
+            <?php if ($role_filter !== 'all'): ?>
+                <input type="hidden" name="role" value="<?php echo e($role_filter); ?>">
+            <?php endif; ?>
+        </form>
+
+        <nav class="user-role-tabs" aria-label="Filter users by role">
+            <?php foreach (['all' => 'All'] + $roles as $filter_value => $filter_label): ?>
+                <?php $filter_url = BASE_URL . '/pages/admin/users.php?' . http_build_query(array_filter([
+                    'role' => $filter_value === 'all' ? null : $filter_value,
+                    'q' => $search_query !== '' ? $search_query : null,
+                ])); ?>
+                <a class="user-role-tab<?php echo $role_filter === $filter_value ? ' is-active' : ''; ?>" href="<?php echo e($filter_url); ?>"<?php echo $role_filter === $filter_value ? ' aria-current="page"' : ''; ?>><?php echo e($filter_label); ?></a>
+            <?php endforeach; ?>
+        </nav>
+    </div>
+
+    <?php if (empty($users)): ?>
+        <p class="empty"><?php echo emptyStateIconMarkup(); ?><?php echo $search_query !== '' || $role_filter !== 'all' ? 'No users match these filters.' : 'No users found.'; ?></p>
+    <?php else: ?>
+    <div class="table-scroll">
+    <table class="table user-list-table">
         <thead>
             <tr>
                 <th>Name</th>
                 <th>Email</th>
-                <th>Role</th>
                 <th>Created</th>
-                <th>Actions</th>
+                <th>Role</th>
+                <th aria-label="User actions"></th>
             </tr>
         </thead>
         <tbody>
@@ -165,47 +342,75 @@ require_once BASE_PATH . '/includes/header.php';
                 <tr>
                     <td>
                         <span class="row">
-                            <span class="avatar" aria-hidden="true"><?php echo e(initials($user['name'])); ?></span>
-                            <span><?php echo e($user['name']); ?></span>
+                            <?php echo userAvatarMarkup($user['name'], $user['avatar']); ?>
+                            <span class="user-name-text" title="<?php echo e($user['name']); ?>"><?php echo e($user['name']); ?></span>
+                            <?php if ($user['role'] === 'admin'): ?>
+                                <svg class="user-role-admin-crown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-label="Admin">
+                                    <path d="m2.5 7 4.3 3.3L12 4l5.2 6.3L21.5 7l-1.7 12H4.2L2.5 7Z"></path>
+                                    <path d="M4.2 15.5h15.6"></path>
+                                </svg>
+                            <?php endif; ?>
                         </span>
                     </td>
-                    <td><?php echo e($user['email']); ?></td>
-                    <td><span class="role-chip role-chip-<?php echo e($user['role']); ?>"><?php echo e($user['role']); ?></span></td>
-                    <td><?php echo e(date('M j, Y', strtotime($user['created_at']))); ?></td>
+                    <td><span class="user-email-text" title="<?php echo e($user['email']); ?>"><?php echo e($user['email']); ?></span></td>
+                    <td>
+                        <span class="row task-due-cell">
+                            <span class="task-date-mark" aria-hidden="true"></span>
+                            <span><?php echo e(date('M j, Y', strtotime($user['created_at']))); ?></span>
+                        </span>
+                    </td>
+                    <td>
+                        <div class="user-role-control">
+                            <select class="user-role-select" form="user-role-form" name="roles[<?php echo (int) $user['id']; ?>]" aria-label="Role for <?php echo e($user['name']); ?>" <?php echo $is_self || (int) $user['is_project_member'] === 1 ? 'disabled' : ''; ?>>
+                                <?php foreach ($roles as $value => $label): ?>
+                                    <option value="<?php echo e($value); ?>" <?php echo $user['role'] === $value ? 'selected' : ''; ?>><?php echo e($label); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <?php if ($is_self): ?>
+                                <span class="muted-text">Your role is locked.</span>
+                            <?php elseif ((int) $user['is_project_member'] === 1): ?>
+                                <span class="muted-text">Remove from projects to change role.</span>
+                            <?php endif; ?>
+                        </div>
+                    </td>
                     <td>
                         <button type="button" class="btn" aria-label="Open actions for <?php echo e($user['name']); ?>" aria-haspopup="dialog" aria-controls="user-actions-<?php echo (int) $user['id']; ?>" data-action-dialog="user-actions-<?php echo (int) $user['id']; ?>">&#8942;</button>
-                        <dialog id="user-actions-<?php echo (int) $user['id']; ?>" aria-labelledby="user-actions-title-<?php echo (int) $user['id']; ?>">
-                            <div>
-                                <header>
-                                    <h2 id="user-actions-title-<?php echo (int) $user['id']; ?>">User actions</h2>
-                                    <form method="dialog">
-                                        <button type="submit" class="btn" aria-label="Close actions">&times;</button>
-                                    </form>
-                                </header>
-                                <p><?php echo e($user['name']); ?></p>
-                                <?php if ($is_self): ?>
-                                    <p>You cannot change or delete your own account.</p>
-                                <?php else: ?>
-                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/admin/users.php">
-                                        <?php echo csrfField(); ?>
-                                        <input type="hidden" name="action" value="change_role">
-                                        <input type="hidden" name="user_id" value="<?php echo (int) $user['id']; ?>">
-                                        <select name="role" aria-label="Role for <?php echo e($user['name']); ?>">
-                                            <?php foreach ($roles as $value => $label): ?>
-                                                <option value="<?php echo e($value); ?>" <?php echo $user['role'] === $value ? 'selected' : ''; ?>>
-                                                    <?php echo e($label); ?>
-                                                </option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <button type="submit" class="btn btn-primary">Change role</button>
-                                    </form>
-                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/admin/users.php" onsubmit="return confirm('Delete this user? Their owned tasks and projects must be reassigned or deleted first.');">
-                                        <?php echo csrfField(); ?>
-                                        <input type="hidden" name="action" value="delete_user">
-                                        <input type="hidden" name="user_id" value="<?php echo (int) $user['id']; ?>">
-                                        <button type="submit" class="btn btn-danger">Delete user</button>
-                                    </form>
-                                <?php endif; ?>
+                        <dialog class="user-delete-dialog" id="user-actions-<?php echo (int) $user['id']; ?>" aria-labelledby="user-actions-title-<?php echo (int) $user['id']; ?>">
+                            <div class="user-delete-dialog-body">
+                                <div class="user-delete-dialog-content">
+                                    <span class="user-delete-dialog-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                            <path d="M3 6h18"></path>
+                                            <path d="M8 6V4h8v2"></path>
+                                            <path d="m19 6-1 14H6L5 6"></path>
+                                            <path d="M10 11v5M14 11v5"></path>
+                                        </svg>
+                                    </span>
+                                    <div class="user-delete-dialog-copy">
+                                        <h2 id="user-actions-title-<?php echo (int) $user['id']; ?>">Delete user?</h2>
+                                        <p><strong><?php echo e($user['name']); ?></strong> and their account data will be permanently deleted. Reassign or delete their tasks, projects, and memberships first.</p>
+                                        <?php if ($is_self): ?>
+                                            <p class="user-delete-dialog-warning">You cannot delete your own account.</p>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                                <div class="user-delete-dialog-footer">
+                                    <?php if (!$is_self): ?>
+                                        <form method="dialog">
+                                            <button type="submit" class="btn">Cancel</button>
+                                        </form>
+                                        <form method="post" action="<?php echo BASE_URL; ?>/pages/admin/users.php">
+                                            <?php echo csrfField(); ?>
+                                            <input type="hidden" name="action" value="delete_user">
+                                            <input type="hidden" name="user_id" value="<?php echo (int) $user['id']; ?>">
+                                            <button type="submit" class="btn btn-danger">Delete user</button>
+                                        </form>
+                                    <?php else: ?>
+                                        <form method="dialog">
+                                            <button type="submit" class="btn">Close</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
                             </div>
                         </dialog>
                     </td>
@@ -213,6 +418,15 @@ require_once BASE_PATH . '/includes/header.php';
             <?php endforeach; ?>
         </tbody>
     </table>
+    </div>
+    <div class="user-role-save-actions">
+        <form class="user-role-save-form" id="user-role-form" method="post" action="<?php echo BASE_URL; ?>/pages/admin/users.php">
+            <?php echo csrfField(); ?>
+            <input type="hidden" name="action" value="save_roles">
+            <button class="btn btn-primary" type="submit">Save changes</button>
+        </form>
+    </div>
+    <?php endif; ?>
 <?php endif; ?>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

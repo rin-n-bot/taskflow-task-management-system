@@ -38,9 +38,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (empty($errors)) {
             try {
+                $pdo->beginTransaction();
                 $stmt = $pdo->prepare(
                     'SELECT id, name, password_hash, role, failed_logins, locked_until
-                     FROM users WHERE email = ?'
+                     FROM users WHERE email = ? FOR UPDATE'
                 );
                 $stmt->execute([$email]);
                 $user = $stmt->fetch();
@@ -48,11 +49,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$user) {
                     // Same message for unknown email and wrong password.
                     $errors['general'] = 'Invalid email or password.';
+                    $pdo->commit();
                 } else {
                     $now = date('Y-m-d H:i:s');
 
                     if ($user['locked_until'] !== null && $user['locked_until'] > $now) {
                         $errors['general'] = 'Too many failed attempts. This account is locked for 5 minutes.';
+                        $pdo->commit();
                     } else {
                         if ($user['locked_until'] !== null) {
                             // The lock expired; give the account a fresh set of attempts.
@@ -64,6 +67,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if (password_verify($password, $user['password_hash'])) {
                             $stmt = $pdo->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?');
                             $stmt->execute([(int) $user['id']]);
+
+                            $pdo->commit();
 
                             // New session id after login prevents session fixation.
                             session_regenerate_id(true);
@@ -107,9 +112,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $stmt->execute([$failed_logins, (int) $user['id']]);
                             $errors['general'] = 'Invalid email or password.';
                         }
+
+                        if ($pdo->inTransaction()) {
+                            $pdo->commit();
+                        }
                     }
                 }
             } catch (PDOException $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+
                 logError($e->getMessage());
                 $errors['general'] = 'Something went wrong. Please try again.';
             }

@@ -52,7 +52,7 @@ function requireLogin()
     global $pdo;
 
     try {
-        $stmt = $pdo->prepare('SELECT name, role FROM users WHERE id = ?');
+        $stmt = $pdo->prepare('SELECT name, role, avatar FROM users WHERE id = ?');
         $stmt->execute([(int) $_SESSION['user_id']]);
         $user = $stmt->fetch();
     } catch (PDOException $e) {
@@ -71,6 +71,7 @@ function requireLogin()
     // Re-reading the role makes a role change take effect on the next request.
     $_SESSION['name'] = $user['name'];
     $_SESSION['role'] = $user['role'];
+    $_SESSION['avatar'] = $user['avatar'];
 }
 
 // Block users whose role does not match the page's requirement.
@@ -78,7 +79,9 @@ function requireRole($role)
 {
     requireLogin();
 
-    if (($_SESSION['role'] ?? '') !== $role) {
+    $allowed_roles = is_array($role) ? $role : [$role];
+
+    if (!in_array($_SESSION['role'] ?? '', $allowed_roles, true)) {
         header('Location: ' . BASE_URL . '/pages/dashboard.php?msg=forbidden');
         exit;
     }

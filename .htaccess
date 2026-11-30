@@ -1,0 +1,5 @@
+# Block direct web access to repository metadata, logs, and SQL exports.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(?:\.git|logs|database|README\.md|test-log\.md)(?:/|$) - [F,L]
+</IfModule>

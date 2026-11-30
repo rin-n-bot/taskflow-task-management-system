@@ -4,11 +4,10 @@ require_once BASE_PATH . '/includes/auth.php';
 
 $page_title = $page_title ?? 'Task Flow';
 $is_auth_page = in_array($page_title, ['Log in', 'Register'], true);
-$has_action_dialogs = in_array($page_title, ['Tasks', 'Users'], true);
 
 $current_role = $_SESSION['role'] ?? '';
+$has_action_dialogs = in_array($current_role, ['admin', 'manager', 'member'], true) && !$is_auth_page;
 $current_name = $_SESSION['name'] ?? '';
-$initials = initials($current_name);
 
 // Pages set their own trail; anything else falls back to the page title.
 if (empty($breadcrumb)) {
@@ -19,17 +18,46 @@ if (empty($breadcrumb)) {
 }
 
 $review_count = 0;
+$sidebar_projects = [];
 
 if (isLoggedIn()) {
     $review_count = countAwaitingReview($pdo, (int) ($_SESSION['user_id'] ?? 0), $current_role);
+
+    try {
+        $project_sql = "SELECT p.id, p.title, p.status, p.color
+                        FROM projects p";
+        $project_params = [];
+
+        if ($current_role === 'manager') {
+            $project_sql .= " JOIN project_members pm ON pm.project_id = p.id
+                              WHERE pm.user_id = ? AND pm.project_role = 'manager'";
+            $project_params[] = (int) ($_SESSION['user_id'] ?? 0);
+        } elseif ($current_role === 'member') {
+            $project_sql .= " JOIN project_members pm ON pm.project_id = p.id
+                              WHERE pm.user_id = ? AND pm.project_role = 'member'";
+            $project_params[] = (int) ($_SESSION['user_id'] ?? 0);
+        }
+
+        $project_sql .= ' ORDER BY p.title LIMIT 6';
+        $project_stmt = $pdo->prepare($project_sql);
+        $project_stmt->execute($project_params);
+        $sidebar_projects = $project_stmt->fetchAll();
+    } catch (PDOException $e) {
+        logError($e->getMessage());
+    }
 }
 
 // Which sidebar entry stays highlighted for each page.
 $is_dashboard = $page_title === 'Dashboard';
-$is_tasks = in_array($page_title, ['Tasks', 'New task', 'Edit task', 'Task details', 'Submit for review'], true);
+$is_tasks = in_array($page_title, ['Tasks', 'My tasks', 'New task', 'Edit task', 'Task details', 'Submit for review'], true);
+$is_assigned_projects = $page_title === 'Assigned Projects';
+$tasks_nav_label = $current_role === 'member'
+    ? 'My tasks'
+    : 'Tasks';
 $is_review = $page_title === 'Review queue';
-$is_teams = $page_title === 'My teams';
-$is_projects = in_array($page_title, ['Projects', 'New project', 'Edit project', 'Project team'], true);
+$is_teams = $page_title === 'My teams' || ($current_role === 'member' && $is_assigned_projects);
+$is_projects = in_array($page_title, ['Projects', 'New project', 'Edit project', 'Project team'], true)
+    || ($current_role === 'manager' && $is_assigned_projects);
 $is_users = $page_title === 'Users';
 $is_profile = $page_title === 'Profile';
 
@@ -61,7 +89,7 @@ foreach ($nav_paths as $icon_name => $icon_path) {
     <title><?php echo e($page_title); ?> | Task Flow</title>
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/style.css?v=<?php echo filemtime(BASE_PATH . '/assets/css/style.css'); ?>">
     <?php if ($has_action_dialogs): ?>
-        <script src="<?php echo BASE_URL; ?>/assets/js/action-dialog.js" defer></script>
+        <script src="<?php echo BASE_URL; ?>/assets/js/action-dialog.js?v=<?php echo filemtime(BASE_PATH . '/assets/js/action-dialog.js'); ?>" defer></script>
     <?php endif; ?>
 </head>
 <body class="theme-light"<?php echo $is_auth_page ? ' id="auth-page"' : ''; ?>>
@@ -74,10 +102,6 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                 </a>
 
                 <?php if (isLoggedIn()): ?>
-                    <?php if ($current_role === 'admin' || $current_role === 'manager'): ?>
-                        <a class="btn btn-primary sidebar-cta" href="<?php echo BASE_URL; ?>/pages/tasks/create.php">New task</a>
-                    <?php endif; ?>
-
                     <nav class="nav" aria-label="Main navigation">
                         <p class="nav-label">Workspace</p>
 
@@ -88,13 +112,13 @@ foreach ($nav_paths as $icon_name => $icon_path) {
 
                         <a class="nav-item<?php echo $is_tasks ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">
                             <?php echo $nav_icons['tasks']; ?>
-                            <span>Tasks</span>
+                            <span><?php echo e($tasks_nav_label); ?></span>
                         </a>
 
                         <?php if ($current_role === 'member'): ?>
-                            <a class="nav-item<?php echo $is_teams ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/teams.php">
+                            <a class="nav-item<?php echo $is_teams ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/teams.php"<?php echo $is_teams ? ' aria-current="page"' : ''; ?>>
                                 <?php echo $nav_icons['users']; ?>
-                                <span>My teams</span>
+                                <span>Assigned Project</span>
                             </a>
                         <?php endif; ?>
 
@@ -107,11 +131,23 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                                 <?php endif; ?>
                             </a>
 
-                            <a class="nav-item<?php echo $is_projects ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/index.php">
+                            <a class="nav-item<?php echo $is_projects ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/index.php"<?php echo $is_projects ? ' aria-current="page"' : ''; ?>>
                                 <?php echo $nav_icons['folder']; ?>
-                                <span>Projects</span>
+                                <span><?php echo $current_role === 'admin' ? 'Projects' : 'Assigned Project'; ?></span>
                             </a>
                         <?php endif; ?>
+
+                        <?php if (!empty($sidebar_projects)): ?>
+                            <p class="nav-label">Your projects</p>
+                            <?php foreach ($sidebar_projects as $sidebar_project): ?>
+                                <a class="nav-item nav-project-item<?php echo isset($active_sidebar_project_id) && (int) $active_sidebar_project_id === (int) $sidebar_project['id'] ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo (int) $sidebar_project['id']; ?>"<?php echo isset($active_sidebar_project_id) && (int) $active_sidebar_project_id === (int) $sidebar_project['id'] ? ' aria-current="page"' : ''; ?>>
+                                    <span class="nav-project-dot <?php echo e(getProjectColorClass($sidebar_project['color'])); ?>" aria-hidden="true"></span>
+                                    <span><?php echo e($sidebar_project['title']); ?></span>
+                                </a>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+
+                        <p class="nav-label">Account</p>
 
                         <?php if ($current_role === 'admin'): ?>
                             <a class="nav-item<?php echo $is_users ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/admin/users.php">
@@ -120,21 +156,22 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                             </a>
                         <?php endif; ?>
 
-                        <p class="nav-label">Account</p>
-
                         <a class="nav-item<?php echo $is_profile ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/profile.php">
                             <?php echo $nav_icons['user']; ?>
                             <span>Profile</span>
                         </a>
 
-                        <a class="nav-item" href="<?php echo BASE_URL; ?>/pages/logout.php">
-                            <?php echo $nav_icons['logout']; ?>
-                            <span>Log out</span>
-                        </a>
+                        <form method="post" action="<?php echo BASE_URL; ?>/pages/logout.php">
+                            <?php echo csrfField(); ?>
+                            <button type="submit" class="nav-item">
+                                <?php echo $nav_icons['logout']; ?>
+                                <span>Log out</span>
+                            </button>
+                        </form>
                     </nav>
 
                     <div class="sidebar-user">
-                        <span class="avatar" aria-hidden="true"><?php echo e($initials); ?></span>
+                        <?php echo userAvatarMarkup($current_name, $_SESSION['avatar'] ?? ''); ?>
                         <div class="sidebar-user-meta">
                             <div class="sidebar-user-name"><?php echo e($current_name); ?></div>
                             <div class="sidebar-user-role"><?php echo e($current_role); ?></div>
@@ -172,13 +209,7 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                         <?php endforeach; ?>
                     </nav>
 
-                    <?php if (isLoggedIn()): ?>
-                        <div class="topbar-right">
-                            <span class="role-chip role-chip-<?php echo e($current_role); ?>"><?php echo e($current_role); ?></span>
-                            <span class="avatar" aria-hidden="true"><?php echo e($initials); ?></span>
-                        </div>
-                    <?php endif; ?>
                 </header>
             <?php endif; ?>
 
-            <main class="container stack"<?php echo $is_auth_page ? ' id="auth-main"' : ''; ?>>
+            <main class="container stack<?php echo isset($main_class) ? ' ' . e($main_class) : ''; ?>"<?php echo $is_auth_page ? ' id="auth-main"' : ''; ?>>
