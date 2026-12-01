@@ -120,7 +120,7 @@ try {
 
     if ($tab === 'tasks') {
         $task_sql =
-            "SELECT t.id, t.title, t.status, t.priority, t.due_date,
+            "SELECT t.id, t.title, t.description, t.status, t.priority, t.due_date,
                     (t.due_date < CURDATE() AND t.status <> 'done') AS is_overdue,
                     assignee.name AS assignee_name, assignee.avatar AS assignee_avatar
              FROM tasks t
@@ -190,21 +190,6 @@ require_once BASE_PATH . '/includes/header.php';
         <h1><?php echo e($project['title'] ?? 'Project'); ?></h1>
         <p>Project details, tasks, and team.</p>
     </div>
-    <?php if ($tab === 'tasks' && $db_error === ''): ?>
-        <div class="page-actions">
-            <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo $project_id; ?>">Open task list</a>
-            <?php if ($access === 'manager'): ?>
-                <button type="button" class="btn btn-primary" aria-haspopup="dialog" aria-controls="new-task-dialog"
-                    data-action-dialog="new-task-dialog"
-                    data-dialog-src="<?php echo BASE_URL; ?>/pages/tasks/create.php?modal=1&amp;project_id=<?php echo $project_id; ?>">
-                    <svg class="task-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                        <path d="M12 5v14M5 12h14"></path>
-                    </svg>
-                    New task
-                </button>
-            <?php endif; ?>
-        </div>
-    <?php endif; ?>
 </div>
 
 <?php if ($db_error !== ''): ?>
@@ -228,6 +213,71 @@ require_once BASE_PATH . '/includes/header.php';
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         Team
     </a>
+    <?php if ($tab === 'tasks' && $db_error === ''): ?>
+        <div class="page-actions">
+            <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo $project_id; ?>">Open task list</a>
+            <?php if ($access === 'manager'): ?>
+                <button type="button" class="btn btn-primary" aria-haspopup="dialog" aria-controls="new-task-dialog"
+                    data-action-dialog="new-task-dialog"
+                    data-dialog-src="<?php echo BASE_URL; ?>/pages/tasks/create.php?modal=1&amp;project_id=<?php echo $project_id; ?>">
+                    <svg class="task-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14"></path>
+                    </svg>
+                    New task
+                </button>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+    <?php if ($tab === 'about' && $db_error === ''): ?>
+        <?php if ($project['status'] === 'active'
+            && (int) $project['task_count'] > 0
+            && $access === 'manager'): ?>
+            <div class="page-actions">
+                <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/status.php"<?php echo $project['unfinished_count'] > 0 ? ' onsubmit="return confirm(\'' . (int) $project['unfinished_count'] . ' unfinished task' . ((int) $project['unfinished_count'] === 1 ? '' : 's') . ' remain. Confirm they are intentionally being closed out or are no longer in scope? Their statuses will remain unchanged.\')"' : ''; ?>>
+                    <?php echo csrfField(); ?>
+                    <input type="hidden" name="project_id" value="<?php echo $project_id; ?>">
+                    <input type="hidden" name="action" value="complete">
+                    <?php if ($project['unfinished_count'] > 0): ?>
+                        <input type="hidden" name="confirm_unfinished" value="1">
+                    <?php endif; ?>
+                    <button type="submit" class="btn btn-primary">
+                        <svg class="task-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m5 12 4 4L19 6"></path>
+                        </svg>
+                        Mark as done
+                    </button>
+                </form>
+            </div>
+        <?php elseif ($project['status'] === 'active'
+            && (int) $project['task_count'] > 0
+            && $access === 'admin'
+            && (int) $project['done_count'] === (int) $project['task_count']): ?>
+            <div class="page-actions">
+                <button type="button" class="btn btn-primary" data-action-dialog="project-complete-override">
+                    <svg class="task-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m5 12 4 4L19 6"></path>
+                    </svg>
+                    Mark as done
+                </button>
+                <dialog class="task-action-dialog" id="project-complete-override" aria-labelledby="project-complete-title">
+                    <div>
+                        <header>
+                            <h2 id="project-complete-title">Complete project as Admin?</h2>
+                            <form method="dialog"><button type="submit" class="btn" aria-label="Close project completion dialog">&times;</button></form>
+                        </header>
+                        <p>This action will be recorded in the Admin override log.</p>
+                        <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/status.php">
+                            <?php echo csrfField(); ?>
+                            <input type="hidden" name="project_id" value="<?php echo $project_id; ?>">
+                            <input type="hidden" name="action" value="complete">
+                            <button type="button" class="btn" data-dialog-close>Cancel</button>
+                            <button type="submit" class="btn btn-primary">Mark as done</button>
+                        </form>
+                    </div>
+                </dialog>
+            </div>
+        <?php endif; ?>
+    <?php endif; ?>
 </nav>
 
 <?php if ($db_error === '' && $tab === 'about'): ?>
@@ -292,40 +342,7 @@ require_once BASE_PATH . '/includes/header.php';
             <div class="panel-head">
                 <h2 id="project-details-title">Details</h2>
                 <div class="page-actions">
-                    <?php if ($project['status'] === 'active'
-                        && (int) $project['task_count'] > 0
-                        && $access === 'manager'): ?>
-                        <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/status.php"<?php echo $project['unfinished_count'] > 0 ? ' onsubmit="return confirm(\'' . (int) $project['unfinished_count'] . ' unfinished task' . ((int) $project['unfinished_count'] === 1 ? '' : 's') . ' remain. Confirm they are intentionally being closed out or are no longer in scope? Their statuses will remain unchanged.\')"' : ''; ?>>
-                            <?php echo csrfField(); ?>
-                            <input type="hidden" name="project_id" value="<?php echo $project_id; ?>">
-                            <input type="hidden" name="action" value="complete">
-                            <?php if ($project['unfinished_count'] > 0): ?>
-                                <input type="hidden" name="confirm_unfinished" value="1">
-                            <?php endif; ?>
-                            <button type="submit" class="btn btn-primary">Mark as done</button>
-                        </form>
-                    <?php elseif ($project['status'] === 'active'
-                        && (int) $project['task_count'] > 0
-                        && $access === 'admin'
-                        && (int) $project['done_count'] === (int) $project['task_count']): ?>
-                        <button type="button" class="btn btn-primary" data-action-dialog="project-complete-override">Mark as done</button>
-                        <dialog class="task-action-dialog" id="project-complete-override" aria-labelledby="project-complete-title">
-                            <div>
-                                <header>
-                                    <h2 id="project-complete-title">Complete project as Admin?</h2>
-                                    <form method="dialog"><button type="submit" class="btn" aria-label="Close project completion dialog">&times;</button></form>
-                                </header>
-                                <p>This action will be recorded in the Admin override log.</p>
-                                <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/status.php">
-                                    <?php echo csrfField(); ?>
-                                    <input type="hidden" name="project_id" value="<?php echo $project_id; ?>">
-                                    <input type="hidden" name="action" value="complete">
-                                    <button type="button" class="btn" data-dialog-close>Cancel</button>
-                                    <button type="submit" class="btn btn-primary">Mark as done</button>
-                                </form>
-                            </div>
-                        </dialog>
-                    <?php elseif ($project['status'] === 'completed' && $access === 'admin'): ?>
+                    <?php if ($project['status'] === 'completed' && $access === 'admin'): ?>
                         <button type="button" class="btn" data-action-dialog="project-reopen-override">Reopen project</button>
                         <dialog class="task-action-dialog" id="project-reopen-override" aria-labelledby="project-reopen-title">
                             <div>
@@ -403,6 +420,9 @@ require_once BASE_PATH . '/includes/header.php';
                             <?php foreach ($task_groups[$status_key] as $task): ?>
                                 <a class="project-task-card" href="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">
                                     <span class="project-task-title<?php echo $status_key === 'done' ? ' is-done' : ''; ?>"><?php echo e($task['title']); ?></span>
+                                    <?php if (trim((string) $task['description']) !== ''): ?>
+                                        <span class="project-task-description"><?php echo e($task['description']); ?></span>
+                                    <?php endif; ?>
                                     <span class="project-task-meta">
                                         <span class="task-row-id">#<?php echo (int) $task['id']; ?></span>
                                         <span class="task-priority-cell">

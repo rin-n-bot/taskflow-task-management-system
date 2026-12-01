@@ -132,7 +132,7 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - Multi-step writes (create project with team, multi-assign, submit with files, delete with files) run in one transaction.
 - Login and registration pages use a split two-panel layout without the shared sidebar. Keep a link to the other account action beside the form.
 - Other pages use a shared workspace shell inspired by Gr8r's layout and navigation patterns while keeping Task Flow's own brand and project scope: a cool light-blue left navigation, slim breadcrumb/action bar, white content canvas, compact bordered panels and rows, and blue primary actions (`#2563EB`). Do not copy Gr8r's name, text, data, or branding.
-- On small screens, the sidebar moves above the main content and navigation wraps cleanly. Sidebar links depend on role: admin and managers see **Tasks**, while members see **My tasks**; everyone sees Dashboard and Profile. **Assigned Project** opens the manager's project list or the member's team list; **Projects** is for admin; **Users** appears under **Account** for admin; **Review** is for admin and manager. Review shows how many tasks are waiting for review. The sidebar may show up to six role-scoped project shortcuts, and every shortcut opens that project's workspace on the About tab.
+- On small screens, the sidebar moves above the main content and navigation wraps cleanly. Sidebar links depend on role: admin and managers see **Tasks**, while members see **My tasks**; everyone sees Dashboard and Profile. **Assigned Project** opens the manager's project list or the member's team list; **Projects** is for admin; **Users** appears under **Account** for admin; **Review** is for admin and manager. Review shows how many tasks are waiting for review. The sidebar may show up to six role-scoped project shortcuts, and every shortcut opens that project's workspace on the Tasks tab.
 - Workspace pages put the page title and one-line context before actions and notices, then show information in compact tables, task rows, metric strips, or bordered panels. Use status colors consistently and keep forms, role permissions, CRUD operations, and the existing project data unchanged by visual redesign.
 - Task and admin user list actions open in a modal from a three-dot button. The admin-only project-card action menu contains **Edit** and **Delete**; managers and members do not get that menu. Give action modals clear spacing, a close button, Escape-key support, and backdrop dismissal. Keep existing role and self-account restrictions.
 - Pages do not display a footer. The shared layout closes through `includes/layout_end.php`.
@@ -190,6 +190,7 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - A project filter also shows that project's context (manager and team size) with a link to its team page.
 - The list shows who created each task (`created_by`), its comment and file counts, and highlights an overdue due date. When the list is filtered to one project, the Project column is dropped because it repeats one value.
 - The task list groups existing tasks into overdue, due today, upcoming, and completed sections using their current status and due date. Present the list as a continuous, full-width table-like surface with one shared column heading, compact rows, and thin full-width separators; keep each date group as a lightweight collapsible heading. Keep role-scoped fields and task actions in their existing columns. Status options in the **Filter by** popover use the same status marks and labels as task-list rows; **In review** wraps to the row with **Done**. Priority options use the same priority marks and labels as task-list rows. A full-width divider separates Status/Priority from the Project, optional Assignee, and exact Due date filters. The **Apply filters** action shares a row with those filters, aligns to the right, and matches their height. Selecting a task title opens its details in the right-side drawer, the primary task-detail view. The drawer shows the selected task's properties, description, attachments, comments, and role-appropriate actions. Members may upload and remove their own draft attachments without changing task status. While a task is `in_review`, the assigned member may remove files from their own latest submission to correct a mistaken upload; the task stays in review, including when its last file is removed. Members see only their assigned tasks in the context list.
+- Project and Assignee controls in **Filter by** use searchable pickers matching the New task project and member pickers. Project supports **All projects**; Assignee remains single-select.
 - Review queue: with the `in_review` filter, manager sees tasks in their projects with an **Approve** action. Admin can inspect all projects read-only and may use an explicit Admin override action; returning work with a member-facing reason still happens on the task page. An Admin override never bypasses the `in_review` precondition.
 
 ### 4.5 Submit and review workflow (on `view.php`)
@@ -205,10 +206,10 @@ README contents: project name, team members, XAMPP setup + SQL import steps, def
 - Any other transition is rejected on the server, including a member posting `done`. While a task is `in_review`, the assigned member may choose **Unsubmit**; this moves the task back to `in_progress` and converts their latest submission into an editable draft without deleting its files. A member cannot submit again while a task is `done`.
 - Each transition is one guarded UPDATE (`WHERE id = ? AND status = ?`) and checks `rowCount()`, so a double click or two reviewers cannot apply it twice.
 - Draft attachment upload: assigned members may upload 1 to 3 files while a task is `todo` or `in_progress`; uploading or removing draft files does not change task status. Members can remove only their own draft files, and may remove files from their own latest submission while the task is `in_review`; this correction does not change task status or delete the submission history row. Allowed types: PDF, PNG, JPG, DOCX, XLSX, PPTX, TXT. Max 5 MB per file. Check extension and real MIME type (`finfo`) and upload error codes, including a request larger than `post_max_size`. Save with a random name in `uploads/submissions/`; the original name is stored for display only.
-- Submit work: pressing the CTA submits the member's draft attachments and optional note (max 500) for review. If there is no draft, require 1 to 3 files. Submit and the guarded transition to `in_review` in one transaction; each later submit adds a history row.
+- Submit work: the drawer CTA stays muted and disabled until the member has at least one draft attachment; clicking it directly submits the existing draft attachments without opening a separate form or adding a note. Require 1 to 3 files. Submit and the guarded transition to `in_review` in one transaction; each later submit adds a history row.
 - Approve or return records `reviewed_by` and `reviewed_at`. A return reason (required, max 500) is saved as a comment by the reviewer, so history stays visible. Admin override actions write an `admin_override_logs` row in the same transaction as the guarded status update. Approval/return is allowed only while the task is `in_review`.
 - Download goes through `download.php?id=<file id>`. It checks access (admin, manager of the task's project, or the assigned member), reads the stored name from the database only, and sends the file as an attachment with `X-Content-Type-Options: nosniff`. Files are never linked directly.
-- If a file cannot be saved, the whole submit is rolled back and any already-saved files are removed.
+- If a draft attachment cannot be saved, the upload transaction is rolled back and any already-saved files are removed.
 
 ### 4.6 Comments (on `view.php`)
 
@@ -322,13 +323,13 @@ Record in a table: `Test Case | Input | Expected | Actual | Pass/Fail`.
 17. Upload non-image avatar → rejected with message.
 18. Avatar upload larger than 2 MB → rejected with a clear message.
 19. Admin deletes own account → blocked.
-20. Member submits own task with a valid file → status becomes `in_review`.
+20. Member uploads a valid draft file and clicks **Submit work** → the CTA enables and the task becomes `in_review`; submitting with no draft files is disabled and rejected server-side.
 21. Manager opens another manager's project, task, or file by URL → not found.
 22. Manager creates a task for a non-member (edited POST) → rejected.
 23. Manager posts to add a project member (admin action) → blocked.
 24. Member posts `status=done` directly → rejected.
 25. Upload a `.php` file renamed `.pdf` → rejected.
-26. Submit a file over 5 MB, or more than 3 files → rejected with a clear message.
+26. Upload a draft file over 5 MB, or more than 3 files → rejected with a clear message.
 27. User outside the project requests a submission file by URL → not found.
 28. Return a task without a reason → error, status unchanged.
 29. Approve a task that is not `in_review`, or approve twice → rejected.

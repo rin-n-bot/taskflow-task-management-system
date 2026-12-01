@@ -146,8 +146,9 @@ Admin override audit log.
   relevant actions, notices, and data. Favor compact tables, clear task rows,
   restrained metrics, and status tints over large decorative dashboard cards.
 - The sidebar groups links by Workspace, Projects, and Account. Project
-  shortcuts are limited to records the signed-in role may access. On small
-  screens the sidebar moves above the content and navigation wraps cleanly.
+  shortcuts are limited to records the signed-in role may access and open each
+  project's Tasks tab. On small screens the sidebar moves above the content
+  and navigation wraps cleanly.
 - Typeface: **Geist only**, self-hosted at `assets/fonts/geist-latin.woff2`
   (one variable file, weights 100–900). No font CDN and no second family.
 - Use shared classes in `assets/css/style.css`, including `container`, `row`, `stack`,
@@ -166,13 +167,17 @@ Admin override audit log.
   `project-facts-lead`, `project-facts-members`, `project-task-board`,
   `project-task-column`, `project-task-column-head`, `project-task-count`,
   `project-task-list`, `project-task-card`, `project-task-title`,
+  `project-task-description`,
   `project-task-meta`, `project-task-assignee`, `project-task-empty`,
   `project-team-position-form`, `project-position-actions`, `project-position-editor`,
   `task-project-header`, `task-list-view`, `task-list-main`, `task-list-page`,
   `task-list-table`, `task-list-columns`, `task-list-actions-heading`,
   `task-list-row`, `task-list-rows`, `task-list-cell`, `task-search-control`,
   `task-search-icon`, `task-toolbar-icon`, `task-status-filter-options`,
-  `task-status-filter-option`, `task-status-filter-dot`, `task-group-label`,
+  `task-status-filter-option`, `task-status-filter-dot`, `task-filter-picker`,
+  `task-filter-project-picker`, `task-filter-assignee-picker`,
+  `task-filter-assignee-options`, `task-filter-assignee-option`,
+  `task-filter-assignee-indicator`, `task-group-label`,
   `task-group-icon`, `task-group-icon-overdue`, `task-group-icon-today`,
   `task-group-icon-completed`,
   `task-title-cell`, `task-row-id`,

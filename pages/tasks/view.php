@@ -137,18 +137,23 @@ if (isset($_SESSION['review_errors']['task_id'])
 $submissions = [];
 $submission_error = '';
 $attachment_count = 0;
+$draft_attachment_count = 0;
 
 try {
     $stmt = $pdo->prepare(
-        'SELECT s.id, s.note, s.status AS submission_status, s.user_id AS submitter_id,
+        'SELECT s.id, s.status AS submission_status, s.user_id AS submitter_id,
                 (s.status = \'submitted\' AND s.id = (
                     SELECT MAX(latest.id) FROM submissions latest
                     WHERE latest.task_id = s.task_id AND latest.status = \'submitted\'
                 )) AS is_latest_submitted,
-                s.submitted_at, u.name AS submitter_name, u.avatar AS submitter_avatar,
-                f.id AS file_id, f.original_name
+                (s.status = \'draft\' AND s.id = (
+                    SELECT MAX(latest_draft.id) FROM submissions latest_draft
+                    WHERE latest_draft.task_id = s.task_id
+                      AND latest_draft.user_id = s.user_id
+                      AND latest_draft.status = \'draft\'
+                )) AS is_latest_draft,
+                s.submitted_at, f.id AS file_id, f.original_name
          FROM submissions s
-         JOIN users u ON u.id = s.user_id
          LEFT JOIN submission_files f ON f.submission_id = s.id
          WHERE s.task_id = ?
            AND (s.status = \'submitted\' OR (s.status = \'draft\' AND s.user_id = ?))
@@ -161,12 +166,9 @@ try {
 
         if (!isset($submissions[$submission_id])) {
             $submissions[$submission_id] = [
-                'note' => $row['note'],
                 'status' => $row['submission_status'],
                 'user_id' => (int) $row['submitter_id'],
                 'submitted_at' => $row['submitted_at'],
-                'submitter_name' => $row['submitter_name'],
-                'submitter_avatar' => $row['submitter_avatar'],
                 'files' => [],
             ];
         }
@@ -183,6 +185,10 @@ try {
                             && $task['status'] === 'in_review')),
             ];
             $attachment_count++;
+
+            if ($row['submission_status'] === 'draft' && $row['is_latest_draft']) {
+                $draft_attachment_count++;
+            }
         }
     }
 } catch (PDOException $e) {
@@ -437,6 +443,11 @@ $problems = [
     'forbidden' => "You don't have access to that action.",
     'review_conflict' => 'This task is no longer waiting for review. Refresh the page and try again.',
     'unsubmit_conflict' => 'This task is no longer waiting for review. Refresh the page and try again.',
+    'csrf' => 'Your session expired. Please refresh and try again.',
+    'submit_files' => 'Attach at least one file before submitting.',
+    'submit_limit' => 'Remove files so the submission has no more than 3 attachments.',
+    'submit_conflict' => 'This task is no longer open for submission. Refresh and try again.',
+    'submit_error' => 'Something went wrong. Please try again.',
 ];
 $code = sanitize($_GET['msg'] ?? '');
 $notice = $notices[$code] ?? '';
@@ -473,8 +484,9 @@ if ($is_modal_request):
         data-task-id="<?php echo (int) $task['id']; ?>"
         data-task-edit-url="<?php echo e(BASE_URL . '/pages/tasks/edit.php?id=' . (int) $task['id']); ?>"
         data-task-can-edit="<?php echo $access === 'manager' ? 'true' : 'false'; ?>"
-        data-task-submit-url="<?php echo e(BASE_URL . '/pages/tasks/submit.php?id=' . (int) $task['id']); ?>"
         data-task-can-submit="<?php echo $can_submit ? 'true' : 'false'; ?>"
+        data-task-has-draft-files="<?php echo $draft_attachment_count > 0 ? 'true' : 'false'; ?>"
+        data-task-can-start="<?php echo $task['status'] === 'todo' && $can_start ? 'true' : 'false'; ?>"
         data-task-can-unsubmit="<?php echo $can_unsubmit ? 'true' : 'false'; ?>"
         data-task-can-approve="<?php echo $task['status'] === 'in_review' && $can_review ? 'true' : 'false'; ?>"
         data-task-review-role="<?php echo e($access); ?>">
@@ -498,14 +510,20 @@ if ($is_modal_request):
             </a>
         <?php endif; ?>
         <?php if ($task['status'] === 'todo' && $can_start): ?>
-                <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?><?php echo $is_modal_request ? '&amp;modal=1' : ''; ?>">
+            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?><?php echo $is_modal_request ? '&amp;modal=1' : ''; ?>"<?php echo $is_modal_request ? ' hidden data-modal-task-start' : ''; ?>>
                 <?php echo csrfField(); ?>
                 <input type="hidden" name="action" value="start">
-                <button type="submit" class="btn btn-primary">Start working</button>
+                <button type="submit" class="btn task-detail-icon-button" aria-label="Start working" title="Start working">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.5v13L18 12 8 5.5Z"></path></svg>
+                </button>
             </form>
         <?php endif; ?>
         <?php if ($can_submit && !$is_modal_request): ?>
-            <a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/tasks/submit.php?id=<?php echo (int) $task['id']; ?>">Submit work</a>
+            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/submit.php?id=<?php echo (int) $task['id']; ?>">
+                <?php echo csrfField(); ?>
+                <input type="hidden" name="return" value="drawer">
+                <button type="submit" class="btn btn-primary" <?php echo $draft_attachment_count === 0 ? 'disabled' : ''; ?>>Submit work</button>
+            </form>
         <?php endif; ?>
         <?php if ($can_unsubmit): ?>
             <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/unsubmit.php"<?php echo $is_modal_request ? ' data-modal-member-unsubmit' : ''; ?>>
@@ -532,6 +550,14 @@ if ($is_modal_request):
         <?php endif; ?>
     </div>
 </div>
+
+<?php if ($can_submit && $is_modal_request): ?>
+    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/submit.php?id=<?php echo (int) $task['id']; ?>" hidden data-modal-member-submit>
+        <?php echo csrfField(); ?>
+        <input type="hidden" name="return" value="modal">
+        <button type="submit">Submit work</button>
+    </form>
+<?php endif; ?>
 
 <?php if ($is_admin && $task['status'] === 'in_review'): ?>
     <dialog class="task-action-dialog task-override-dialog" id="task-approve-override-dialog" aria-labelledby="task-approve-override-title"<?php echo $review_action === 'approve' ? ' data-open-on-load' : ''; ?>>
@@ -592,7 +618,7 @@ if ($is_modal_request):
                 <h2>Description</h2>
             </div>
             <div class="panel-body">
-                <p><?php echo $task['description'] !== '' ? e($task['description']) : 'No description.'; ?></p>
+                <p<?php echo $task['description'] === '' ? ' class="muted-text"' : ''; ?>><?php echo $task['description'] !== '' ? e($task['description']) : 'No description.'; ?></p>
             </div>
         </section>
 
@@ -688,14 +714,7 @@ if ($is_modal_request):
                             <?php if ($submission['status'] === 'draft'): ?>
                                 <p class="task-submission-draft-label">Draft attachments</p>
                             <?php else: ?>
-                                <div class="row">
-                                    <?php echo userAvatarMarkup($submission['submitter_name'], $submission['submitter_avatar']); ?>
-                                    <h3><?php echo e($submission['submitter_name']); ?></h3>
-                                    <span class="muted-text task-submission-time"><?php echo e(date('M j, Y g:i a', strtotime($submission['submitted_at']))); ?></span>
-                                </div>
-                            <?php endif; ?>
-                            <?php if ($submission['note'] !== null && $submission['note'] !== ''): ?>
-                                <p class="task-submission-note"><?php echo e($submission['note']); ?></p>
+                                <p class="muted-text task-submission-time"><?php echo e(date('M j, Y g:i a', strtotime($submission['submitted_at']))); ?></p>
                             <?php endif; ?>
                             <ul class="task-submission-files">
                                 <?php foreach ($submission['files'] as $file): ?>

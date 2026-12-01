@@ -90,7 +90,10 @@ try {
                    (SELECT COUNT(*) FROM comments cm WHERE cm.task_id = t.id) AS comment_count,
                    (SELECT COUNT(*) FROM submission_files sf
                     JOIN submissions s ON s.id = sf.submission_id
-                    WHERE s.task_id = t.id AND s.status = \'submitted\') AS file_count
+                    WHERE s.task_id = t.id AND s.status = \'submitted\') AS file_count,
+                   (SELECT COUNT(*) FROM submission_files df
+                    JOIN submissions ds ON ds.id = df.submission_id
+                    WHERE ds.task_id = t.id AND ds.user_id = t.assigned_to AND ds.status = \'draft\') AS draft_file_count
             FROM tasks t
             JOIN projects p ON t.project_id = p.id
             JOIN users u ON t.assigned_to = u.id
@@ -168,12 +171,21 @@ try {
     }
 
     if ($is_admin) {
-        $projects = $pdo->query('SELECT id, title FROM projects ORDER BY title')->fetchAll();
-        $members = $pdo->query("SELECT id, name FROM users WHERE role = 'member' ORDER BY name")->fetchAll();
+        $projects = $pdo->query('SELECT id, title, color FROM projects ORDER BY title')->fetchAll();
+        $members = $pdo->query(
+            "SELECT u.id, u.name, u.avatar,
+                    GROUP_CONCAT(DISTINCT p.title ORDER BY p.title SEPARATOR ', ') AS position_title
+             FROM users u
+             LEFT JOIN project_members pm ON pm.user_id = u.id AND pm.project_role = 'member'
+             LEFT JOIN positions p ON p.id = pm.position_id
+             WHERE u.role = 'member'
+             GROUP BY u.id, u.name, u.avatar
+             ORDER BY u.name"
+        )->fetchAll();
     } else {
         $project_role = $is_manager ? 'manager' : 'member';
         $stmt = $pdo->prepare(
-            'SELECT p.id, p.title
+            'SELECT p.id, p.title, p.color
              FROM projects p
              JOIN project_members pm ON pm.project_id = p.id
              WHERE pm.user_id = ? AND pm.project_role = ?
@@ -184,11 +196,14 @@ try {
 
         if ($is_manager) {
             $stmt = $pdo->prepare(
-                "SELECT DISTINCT u.id, u.name
+                "SELECT u.id, u.name, u.avatar,
+                        GROUP_CONCAT(DISTINCT p.title ORDER BY p.title SEPARATOR ', ') AS position_title
                  FROM users u
                  JOIN project_members pm ON pm.user_id = u.id
+                 LEFT JOIN positions p ON p.id = pm.position_id
                  WHERE pm.project_role = 'member'
                    AND pm.project_id IN (SELECT project_id FROM project_members WHERE user_id = ? AND project_role = 'manager')
+                 GROUP BY u.id, u.name, u.avatar
                  ORDER BY u.name"
             );
             $stmt->execute([$user_id]);
@@ -224,16 +239,37 @@ try {
     $db_error = 'Something went wrong. Please try again.';
 }
 
+$project_filter_label = $project_id > 0 ? 'Selected project' : 'All projects';
+$project_filter_color = '';
+
+foreach ($projects as $project) {
+    if ((int) $project['id'] === $project_id) {
+        $project_filter_label = $project['title'];
+        $project_filter_color = getProjectColorClass($project['color']);
+        break;
+    }
+}
+
+$selected_assignee = null;
+
+foreach ($members as $member) {
+    if ((int) $member['id'] === $assignee_id) {
+        $selected_assignee = $member;
+        break;
+    }
+}
+
 $task_groups = [
     'Overdue' => [],
     'Due today' => [],
     'Upcoming' => [],
     'Completed' => [],
 ];
-$task_summary = ['today' => 0, 'overdue' => 0, 'upcoming' => 0];
 $today = date('Y-m-d');
 
 foreach ($tasks as $task) {
+    $task['due_date_label'] = formatTaskDueDateLabel($task['due_date']);
+
     if ($task['status'] === 'done') {
         $task_groups['Completed'][] = $task;
         continue;
@@ -241,13 +277,10 @@ foreach ($tasks as $task) {
 
     if ((int) $task['is_overdue'] === 1) {
         $task_groups['Overdue'][] = $task;
-        $task_summary['overdue']++;
     } elseif ($task['due_date'] === $today) {
         $task_groups['Due today'][] = $task;
-        $task_summary['today']++;
     } else {
         $task_groups['Upcoming'][] = $task;
-        $task_summary['upcoming']++;
     }
 }
 
@@ -322,16 +355,7 @@ if ($keyword !== '') {
     $active_filters[] = ['type' => 'keyword', 'value' => $keyword, 'label' => $keyword];
 }
 
-$task_total = count($tasks);
-$task_total_label = $task_total === 1 ? '1 task in view' : $task_total . ' tasks in view';
-$task_context = $task_summary['today'] . ' due today · '
-    . $task_summary['overdue'] . ' overdue · '
-    . $task_summary['upcoming'] . ' upcoming';
 
-if ($is_review_queue) {
-    $task_total_label = $task_total === 1 ? '1 task waiting for review' : $task_total . ' tasks waiting for review';
-    $task_context = $task_total_label;
-}
 
 // The breadcrumb carries where the user is, so the page title never has to.
 $breadcrumb = [['label' => 'Task Flow', 'url' => '/pages/dashboard.php']];
@@ -356,7 +380,6 @@ require_once BASE_PATH . '/includes/header.php';
 <div class="page-head">
     <div>
         <h1><?php echo e($page_title); ?></h1>
-        <p><?php echo e($task_context); ?></p>
     </div>
     <?php if ($is_manager): ?>
         <div class="page-actions">
@@ -446,23 +469,76 @@ require_once BASE_PATH . '/includes/header.php';
                     </div>
                     <div class="task-filter-select-row">
                         <div class="field">
-                            <label for="project_id">Project</label>
-                            <select id="project_id" name="project_id">
-                                <option value="0">All projects</option>
-                                <?php foreach ($projects as $project): ?>
-                                    <option value="<?php echo (int) $project['id']; ?>" <?php echo $project_id === (int) $project['id'] ? 'selected' : ''; ?>><?php echo e($project['title']); ?></option>
-                                <?php endforeach; ?>
-                            </select>
+                            <span>Project</span>
+                            <input type="hidden" id="project_id" name="project_id" value="<?php echo $project_id; ?>">
+                            <details class="task-create-picker task-filter-picker task-filter-project-picker">
+                                <summary class="task-create-picker-trigger" aria-label="Filter by project">
+                                    <span class="task-project-dot<?php echo $project_filter_color !== '' ? ' ' . e($project_filter_color) : ''; ?>" data-filter-project-dot aria-hidden="true"<?php echo $project_filter_color !== '' ? '' : ' hidden'; ?>></span>
+                                    <span data-filter-project-label><?php echo e($project_filter_label); ?></span>
+                                    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                        <path d="m5 7.5 5 5 5-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
+                                    </svg>
+                                </summary>
+                                <div class="task-create-picker-menu">
+                                    <input class="task-create-picker-search" type="search" placeholder="Search projects" aria-label="Search projects" data-filter-project-search>
+                                    <div class="task-create-picker-options">
+                                        <button type="button" class="task-create-picker-option" data-filter-project-option data-project-id="0" data-project-title="All projects" data-project-color=""<?php echo $project_id === 0 ? ' aria-current="true"' : ''; ?>>All projects</button>
+                                        <?php foreach ($projects as $project): ?>
+                                            <?php $option_project_id = (int) $project['id']; ?>
+                                            <?php $option_project_color = getProjectColorClass($project['color']); ?>
+                                            <button type="button" class="task-create-picker-option" data-filter-project-option data-project-id="<?php echo $option_project_id; ?>" data-project-title="<?php echo e($project['title']); ?>" data-project-color="<?php echo e($option_project_color); ?>"<?php echo $project_id === $option_project_id ? ' aria-current="true"' : ''; ?>>
+                                                <span class="task-project-dot <?php echo e($option_project_color); ?>" aria-hidden="true"></span>
+                                                <span><?php echo e($project['title']); ?></span>
+                                            </button>
+                                        <?php endforeach; ?>
+                                    </div>
+                                    <span class="task-create-picker-empty" hidden data-filter-project-empty>No projects found.</span>
+                                </div>
+                            </details>
                         </div>
                         <?php if ($is_admin || $is_manager): ?>
                             <div class="field">
-                                <label for="assignee_id">Assignee</label>
-                                <select id="assignee_id" name="assignee_id">
-                                    <option value="0">All members</option>
-                                    <?php foreach ($members as $member): ?>
-                                        <option value="<?php echo (int) $member['id']; ?>" <?php echo $assignee_id === (int) $member['id'] ? 'selected' : ''; ?>><?php echo e($member['name']); ?></option>
-                                    <?php endforeach; ?>
-                                </select>
+                                <span>Assignee</span>
+                                <input type="hidden" id="assignee_id" name="assignee_id" value="<?php echo $assignee_id; ?>">
+                                <details class="task-assignee-picker task-filter-picker task-filter-assignee-picker<?php echo $assignee_id > 0 ? ' is-assigned' : ''; ?>">
+                                    <summary class="task-assignee-trigger" aria-label="Filter by assignee">
+                                        <span class="task-assignee-empty-label">All members</span>
+                                        <span class="task-assignee-selected-label" data-filter-assignee-summary>
+                                            <?php if ($selected_assignee): ?>
+                                                <span class="task-assignee-selected-member">
+                                                    <?php echo userAvatarMarkup($selected_assignee['name'], $selected_assignee['avatar']); ?>
+                                                    <span class="task-assignee-selected-name"><?php echo e($selected_assignee['name']); ?></span>
+                                                </span>
+                                            <?php elseif ($assignee_id > 0): ?>
+                                                Selected member
+                                            <?php endif; ?>
+                                        </span>
+                                        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                            <path d="m5 7.5 5 5 5-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
+                                        </svg>
+                                    </summary>
+                                    <div class="task-assignee-menu">
+                                        <input class="task-create-picker-search" type="search" placeholder="Search members" aria-label="Search members" data-filter-assignee-search>
+                                        <div class="task-filter-assignee-options" role="radiogroup" aria-label="Filter by assignee">
+                                            <button type="button" class="task-create-picker-option" role="radio" aria-checked="<?php echo $assignee_id === 0 ? 'true' : 'false'; ?>" tabindex="<?php echo $assignee_id === 0 ? '0' : '-1'; ?>" data-filter-assignee-option data-assignee-id="0"<?php echo $assignee_id === 0 ? ' aria-current="true"' : ''; ?>>All members</button>
+                                            <?php foreach ($members as $member): ?>
+                                                <?php $member_id = (int) $member['id']; ?>
+                                                <button type="button" class="task-assignee-option task-filter-assignee-option" role="radio" aria-checked="<?php echo $assignee_id === $member_id ? 'true' : 'false'; ?>" tabindex="<?php echo $assignee_id === $member_id ? '0' : '-1'; ?>" data-filter-assignee-option data-assignee-id="<?php echo $member_id; ?>"<?php echo $assignee_id === $member_id ? ' aria-current="true"' : ''; ?>>
+                                                    <span class="task-filter-assignee-indicator" aria-hidden="true"></span>
+                                                    <?php echo userAvatarMarkup($member['name'], $member['avatar']); ?>
+                                                    <span class="task-assignee-copy">
+                                                        <span class="task-assignee-name"><?php echo e($member['name']); ?></span>
+                                                        <span class="task-assignee-position"><?php echo e($member['position_title'] ?? 'No position'); ?></span>
+                                                    </span>
+                                                    <svg class="task-assignee-check" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                                        <path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                                                    </svg>
+                                                </button>
+                                            <?php endforeach; ?>
+                                        </div>
+                                        <span class="task-create-picker-empty" hidden data-filter-assignee-empty>No members found.</span>
+                                    </div>
+                                </details>
                             </div>
                         <?php endif; ?>
                         <div class="field">
@@ -600,9 +676,9 @@ require_once BASE_PATH . '/includes/header.php';
                                         <span class="task-priority-mark task-priority-mark-<?php echo e($task['priority']); ?>" aria-hidden="true"><i></i><i></i><i></i></span>
                                         <span><?php echo e($priorities[$task['priority']]); ?></span>
                                     </div>
-                                    <div class="task-list-cell task-due-cell<?php echo (int) $task['is_overdue'] === 1 ? ' is-overdue' : ''; ?>" role="cell">
+                                    <div class="task-list-cell task-due-cell<?php echo (int) $task['is_overdue'] === 1 ? ' is-overdue' : ''; ?>" role="cell" aria-label="Due date <?php echo e(date('M j, Y', strtotime($task['due_date']))); ?>">
                                         <span class="task-date-mark" aria-hidden="true"></span>
-                                        <span><?php echo e(date('M j, Y', strtotime($task['due_date']))); ?></span>
+                                        <span><?php echo e($task['due_date_label']); ?></span>
                                     </div>
                                     <?php if ($project_id === 0): ?>
                                         <div class="task-list-cell task-project-cell" role="cell">
@@ -646,7 +722,11 @@ require_once BASE_PATH . '/includes/header.php';
                                                                 <button type="submit" class="btn btn-primary">Start task</button>
                                                             </form>
                                                         <?php elseif ($role === 'member' && $task['status'] === 'in_progress'): ?>
-                                                            <a class="btn btn-primary" href="<?php echo BASE_URL; ?>/pages/tasks/submit.php?id=<?php echo (int) $task['id']; ?>">Submit work</a>
+                                                            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/submit.php?id=<?php echo (int) $task['id']; ?>">
+                                                                <?php echo csrfField(); ?>
+                                                                <input type="hidden" name="return" value="drawer">
+                                                                <button type="submit" class="btn btn-primary" <?php echo (int) $task['draft_file_count'] === 0 ? 'disabled' : ''; ?>>Submit work</button>
+                                                            </form>
                                                         <?php elseif ($is_manager): ?>
                                                             <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>">Edit</a>
                                                             <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/delete.php" onsubmit="return confirm('Delete this task and its related submissions and comments?');">

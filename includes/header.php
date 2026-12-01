@@ -140,7 +140,7 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                         <?php if (!empty($sidebar_projects)): ?>
                             <p class="nav-label">Your projects</p>
                             <?php foreach ($sidebar_projects as $sidebar_project): ?>
-                                <a class="nav-item nav-project-item<?php echo isset($active_sidebar_project_id) && (int) $active_sidebar_project_id === (int) $sidebar_project['id'] ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo (int) $sidebar_project['id']; ?>"<?php echo isset($active_sidebar_project_id) && (int) $active_sidebar_project_id === (int) $sidebar_project['id'] ? ' aria-current="page"' : ''; ?>>
+                                <a class="nav-item nav-project-item<?php echo isset($active_sidebar_project_id) && (int) $active_sidebar_project_id === (int) $sidebar_project['id'] ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo (int) $sidebar_project['id']; ?>&amp;tab=tasks"<?php echo isset($active_sidebar_project_id) && (int) $active_sidebar_project_id === (int) $sidebar_project['id'] ? ' aria-current="page"' : ''; ?>>
                                     <span class="nav-project-dot <?php echo e(getProjectColorClass($sidebar_project['color'])); ?>" aria-hidden="true"></span>
                                     <span><?php echo e($sidebar_project['title']); ?></span>
                                 </a>

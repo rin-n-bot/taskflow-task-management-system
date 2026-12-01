@@ -315,6 +315,257 @@ function repositionCreateDialogPickerMenu(dialog_frame) {
     }
 }
 
+function setupTaskFilterPickers() {
+    var filter = document.querySelector('.task-filter');
+
+    if (!filter) {
+        return;
+    }
+
+    var project_picker = filter.querySelector('.task-filter-project-picker');
+    var assignee_picker = filter.querySelector('.task-filter-assignee-picker');
+    var project_field = filter.querySelector('#project_id');
+    var assignee_field = filter.querySelector('#assignee_id');
+
+    function closeOtherPickers(open_picker) {
+        filter.querySelectorAll('.task-filter-picker').forEach(function (picker) {
+            if (picker !== open_picker) {
+                picker.open = false;
+            }
+        });
+    }
+
+    function filterOptions(search_input, options, empty_message) {
+        var query = search_input.value.trim().toLocaleLowerCase();
+        var visible_count = 0;
+
+        options.forEach(function (option) {
+            var matches_query = option.textContent.trim().toLocaleLowerCase().indexOf(query) !== -1;
+            option.hidden = !matches_query;
+            if (matches_query) {
+                visible_count++;
+            }
+        });
+
+        if (empty_message) {
+            empty_message.hidden = visible_count > 0;
+        }
+    }
+
+    if (project_picker && project_field) {
+        var project_label = project_picker.querySelector('[data-filter-project-label]');
+        var project_dot = project_picker.querySelector('[data-filter-project-dot]');
+        var project_search = project_picker.querySelector('[data-filter-project-search]');
+        var project_options = project_picker.querySelectorAll('[data-filter-project-option]');
+        var project_empty = project_picker.querySelector('[data-filter-project-empty]');
+
+        function setProjectSelection(option) {
+            var project_id = option.getAttribute('data-project-id');
+            var project_color = option.getAttribute('data-project-color');
+
+            project_field.value = project_id;
+            project_label.textContent = option.getAttribute('data-project-title');
+            project_options.forEach(function (project_option) {
+                if (project_option === option) {
+                    project_option.setAttribute('aria-current', 'true');
+                } else {
+                    project_option.removeAttribute('aria-current');
+                }
+            });
+
+            project_dot.hidden = project_id === '0';
+            project_dot.className = /^project-color-(blue|teal|green|orange|purple|rose)$/.test(project_color)
+                ? 'task-project-dot ' + project_color
+                : 'task-project-dot';
+
+            project_search.value = '';
+            filterOptions(project_search, project_options, project_empty);
+            project_picker.open = false;
+            project_picker.querySelector('summary').focus();
+        }
+
+        project_picker.addEventListener('toggle', function () {
+            if (project_picker.open) {
+                closeOtherPickers(project_picker);
+                project_search.focus();
+            }
+        });
+
+        project_search.addEventListener('input', function () {
+            filterOptions(project_search, project_options, project_empty);
+        });
+        project_search.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+            }
+        });
+
+        project_options.forEach(function (option) {
+            option.addEventListener('click', function () {
+                setProjectSelection(option);
+            });
+        });
+    }
+
+    if (assignee_picker && assignee_field) {
+        var assignee_trigger = assignee_picker.querySelector('.task-assignee-trigger');
+        var assignee_summary = assignee_picker.querySelector('[data-filter-assignee-summary]');
+        var assignee_search = assignee_picker.querySelector('[data-filter-assignee-search]');
+        var assignee_options = Array.prototype.slice.call(
+            assignee_picker.querySelectorAll('[data-filter-assignee-option]')
+        );
+        var assignee_empty = assignee_picker.querySelector('[data-filter-assignee-empty]');
+        var assignee_group = assignee_picker.querySelector('[role="radiogroup"]');
+
+        function updateAssigneeSummary(option) {
+            var assignee_id = option.getAttribute('data-assignee-id');
+            var is_assigned = assignee_id !== '0';
+            var selected_name = '';
+
+            assignee_field.value = assignee_id;
+            assignee_picker.classList.toggle('is-assigned', is_assigned);
+            assignee_options.forEach(function (assignee_option) {
+                var is_selected = assignee_option === option;
+                assignee_option.setAttribute('aria-checked', is_selected ? 'true' : 'false');
+                assignee_option.tabIndex = is_selected ? 0 : -1;
+
+                if (is_selected) {
+                    assignee_option.setAttribute('aria-current', 'true');
+                } else {
+                    assignee_option.removeAttribute('aria-current');
+                }
+            });
+
+            assignee_summary.textContent = '';
+            if (!is_assigned) {
+                assignee_trigger.setAttribute('aria-label', 'Filter by assignee');
+                return;
+            }
+
+            var selected_avatar = option.querySelector('.avatar');
+            var selected_name_element = option.querySelector('.task-assignee-name');
+            var selected_member = document.createElement('span');
+            var selected_name_copy = document.createElement('span');
+            selected_member.className = 'task-assignee-selected-member';
+            selected_name_copy.className = 'task-assignee-selected-name';
+            selected_name = selected_name_element
+                ? selected_name_element.textContent.trim()
+                : 'Selected member';
+            selected_name_copy.textContent = selected_name;
+
+            if (selected_avatar) {
+                selected_member.appendChild(selected_avatar.cloneNode(true));
+            }
+
+            selected_member.appendChild(selected_name_copy);
+            assignee_summary.appendChild(selected_member);
+            assignee_trigger.setAttribute('aria-label', 'Filter by assignee: ' + selected_name);
+        }
+
+        function selectAssignee(option, close_picker) {
+            updateAssigneeSummary(option);
+            if (close_picker) {
+                assignee_search.value = '';
+                filterOptions(assignee_search, assignee_options, assignee_empty);
+                assignee_picker.open = false;
+                assignee_trigger.focus();
+            }
+        }
+
+        assignee_picker.addEventListener('toggle', function () {
+            if (assignee_picker.open) {
+                closeOtherPickers(assignee_picker);
+                assignee_search.focus();
+            }
+        });
+
+        assignee_search.addEventListener('input', function () {
+            filterOptions(assignee_search, assignee_options, assignee_empty);
+        });
+        assignee_search.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+            }
+        });
+
+        assignee_options.forEach(function (option) {
+            option.addEventListener('click', function () {
+                selectAssignee(option, true);
+            });
+        });
+
+        assignee_group.addEventListener('keydown', function (event) {
+            if (['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].indexOf(event.key) === -1) {
+                return;
+            }
+
+            var visible_options = assignee_options.filter(function (option) {
+                return !option.hidden;
+            });
+            var selected_index = visible_options.findIndex(function (option) {
+                return option.getAttribute('aria-checked') === 'true';
+            });
+            var direction = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1;
+            var next_index = selected_index + direction;
+
+            if (next_index < 0) {
+                next_index = visible_options.length - 1;
+            } else if (next_index >= visible_options.length) {
+                next_index = 0;
+            }
+
+            if (visible_options[next_index]) {
+                event.preventDefault();
+                selectAssignee(visible_options[next_index], false);
+                visible_options[next_index].focus();
+            }
+        });
+
+        var selected_assignee_option = assignee_options.find(function (option) {
+            return option.getAttribute('data-assignee-id') === assignee_field.value;
+        });
+        if (selected_assignee_option) {
+            updateAssigneeSummary(selected_assignee_option);
+        } else if (assignee_field.value !== '0') {
+            assignee_picker.classList.add('is-assigned');
+            assignee_summary.textContent = 'Selected member';
+        }
+    }
+
+    filter.querySelectorAll('.task-filter-picker').forEach(function (picker) {
+        picker.addEventListener('toggle', function () {
+            if (picker.open) {
+                closeOtherPickers(picker);
+            }
+        });
+    });
+
+    filter.addEventListener('toggle', function () {
+        if (!filter.open) {
+            closeOtherPickers(null);
+        }
+    });
+
+    document.addEventListener('click', function (event) {
+        if (!filter.contains(event.target) || !event.target.closest('.task-filter-picker')) {
+            closeOtherPickers(null);
+        }
+    });
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') {
+            return;
+        }
+
+        var open_picker = filter.querySelector('.task-filter-picker[open]');
+        if (open_picker) {
+            event.preventDefault();
+            open_picker.open = false;
+            open_picker.querySelector('summary').focus();
+        }
+    });
+}
+
 function setupTaskCreatePickers() {
     var picker_page = document.querySelector('.task-create-task-modal-page');
 
@@ -750,6 +1001,7 @@ function setupCreateDialogFrame(action_dialog, return_path) {
 }
 
 document.addEventListener('DOMContentLoaded', function () {
+    setupTaskFilterPickers();
     setupTaskCreatePickers();
 
     document.querySelectorAll('.task-attachment-file-input').forEach(function (file_input) {
@@ -788,7 +1040,8 @@ document.addEventListener('DOMContentLoaded', function () {
             var admin_override_dialog = document.getElementById('admin-review-override-dialog');
             var project_name = task_view_dialog.querySelector('[data-task-project-name]');
             var header_edit_link = task_view_dialog.querySelector('[data-task-header-edit]');
-            var header_submit_link = task_view_dialog.querySelector('[data-task-header-submit]');
+            var header_submit_button = task_view_dialog.querySelector('[data-task-header-submit]');
+            var header_start_button = task_view_dialog.querySelector('[data-task-header-start]');
             var header_unsubmit_button = task_view_dialog.querySelector('[data-task-header-unsubmit]');
             var header_approve_button = task_view_dialog.querySelector('[data-task-header-approve]');
 
@@ -838,8 +1091,12 @@ document.addEventListener('DOMContentLoaded', function () {
                     if (header_edit_link) {
                         header_edit_link.hidden = true;
                     }
-                    if (header_submit_link) {
-                        header_submit_link.hidden = true;
+                    if (header_submit_button) {
+                        header_submit_button.hidden = true;
+                        header_submit_button.disabled = true;
+                    }
+                    if (header_start_button) {
+                        header_start_button.hidden = true;
                     }
                     if (header_unsubmit_button) {
                         header_unsubmit_button.hidden = true;
@@ -857,9 +1114,12 @@ document.addEventListener('DOMContentLoaded', function () {
                     header_edit_link.href = embedded_view.getAttribute('data-task-edit-url') || '#';
                     header_edit_link.hidden = embedded_view.getAttribute('data-task-can-edit') !== 'true';
                 }
-                if (header_submit_link) {
-                    header_submit_link.href = embedded_view.getAttribute('data-task-submit-url') || '#';
-                    header_submit_link.hidden = embedded_view.getAttribute('data-task-can-submit') !== 'true';
+                if (header_submit_button) {
+                    header_submit_button.hidden = embedded_view.getAttribute('data-task-can-submit') !== 'true';
+                    header_submit_button.disabled = embedded_view.getAttribute('data-task-has-draft-files') !== 'true';
+                }
+                if (header_start_button) {
+                    header_start_button.hidden = embedded_view.getAttribute('data-task-can-start') !== 'true';
                 }
                 if (header_unsubmit_button) {
                     header_unsubmit_button.hidden = embedded_view.getAttribute('data-task-can-unsubmit') !== 'true';
@@ -891,6 +1151,30 @@ document.addEventListener('DOMContentLoaded', function () {
                     var manager_approve_form = task_view_frame.contentDocument.querySelector('[data-modal-manager-approve]');
                     if (manager_approve_form) {
                         manager_approve_form.requestSubmit();
+                    }
+                });
+            }
+
+            if (header_start_button) {
+                header_start_button.addEventListener('click', function () {
+                    var start_form = task_view_frame.contentDocument.querySelector('[data-modal-task-start]');
+
+                    if (start_form) {
+                        start_form.requestSubmit();
+                    }
+                });
+            }
+
+            if (header_submit_button) {
+                header_submit_button.addEventListener('click', function () {
+                    if (header_submit_button.disabled) {
+                        return;
+                    }
+
+                    var submit_form = task_view_frame.contentDocument.querySelector('[data-modal-member-submit]');
+
+                    if (submit_form) {
+                        submit_form.requestSubmit();
                     }
                 });
             }
