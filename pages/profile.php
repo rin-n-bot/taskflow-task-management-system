@@ -156,14 +156,36 @@ if (($_GET['msg'] ?? '') === 'updated') {
     $notice = 'Invalid request. Please try again.';
 }
 
+$has_avatar = $user !== []
+    && !empty($user['avatar'])
+    && basename($user['avatar']) === $user['avatar']
+    && is_file(BASE_PATH . '/uploads/' . $user['avatar']);
+
 $page_title = 'Profile';
+$main_class = 'profile-page';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
 <div class="page-head">
-    <div>
-        <h1>Profile</h1>
-    </div>
+    <?php if ($user !== []): ?>
+        <div class="row">
+            <?php echo userAvatarMarkup($user['name'], $user['avatar'], 'avatar avatar-lg'); ?>
+            <div>
+                <div class="row">
+                    <h1><?php echo e($user['name']); ?></h1>
+                    <span class="role-chip role-chip-<?php echo e($user['role']); ?>"><?php echo e($user['role']); ?></span>
+                </div>
+                <p><?php echo e($user['email']); ?></p>
+                <?php if (!$has_avatar): ?>
+                    <p class="muted-text">No avatar uploaded yet.</p>
+                <?php endif; ?>
+            </div>
+        </div>
+    <?php else: ?>
+        <div>
+            <h1>Profile</h1>
+        </div>
+    <?php endif; ?>
 </div>
 
 <?php if ($notice !== ''): ?>
@@ -175,65 +197,33 @@ require_once BASE_PATH . '/includes/header.php';
 <?php endif; ?>
 
 <?php if ($user !== []): ?>
-    <div class="detail-grid">
-        <div class="detail-col">
-            <section class="panel">
-                <div class="panel-head">
-                    <h2>Edit profile</h2>
-                </div>
-                <div class="panel-body">
-                    <form method="post" action="<?php echo BASE_URL; ?>/pages/profile.php" enctype="multipart/form-data">
-                        <?php echo csrfField(); ?>
-                        <div class="field<?php echo isset($errors['name']) ? ' has-error' : ''; ?>">
-                            <label for="name">Name</label>
-                            <input type="text" id="name" name="name" maxlength="100" value="<?php echo e($name); ?>" required>
-                            <?php if (isset($errors['name'])): ?>
-                                <span class="error"><?php echo e($errors['name']); ?></span>
-                            <?php endif; ?>
-                        </div>
-
-                        <div class="field<?php echo isset($errors['avatar']) ? ' has-error' : ''; ?>">
-                            <label for="avatar">Avatar (JPG or PNG, up to 2 MB)</label>
-                            <input type="file" id="avatar" name="avatar" accept="image/jpeg,image/png">
-                            <?php if (isset($errors['avatar'])): ?>
-                                <span class="error"><?php echo e($errors['avatar']); ?></span>
-                            <?php endif; ?>
-                        </div>
-
-                        <button type="submit" class="btn btn-primary">Save profile</button>
-                    </form>
-                </div>
-            </section>
+    <section class="panel">
+        <div class="panel-head">
+            <h2>Edit profile</h2>
         </div>
-
-        <aside class="detail-col">
-            <section class="panel">
-                <div class="panel-head">
-                    <h2>Account</h2>
-                </div>
-                <div class="panel-body">
-                    <?php if (!empty($user['avatar']) && basename($user['avatar']) === $user['avatar']
-                        && is_file(BASE_PATH . '/uploads/' . $user['avatar'])): ?>
-                        <p><img src="<?php echo BASE_URL; ?>/uploads/<?php echo e($user['avatar']); ?>" alt="Current profile avatar" width="96" height="96"></p>
-                    <?php else: ?>
-                        <p class="row">
-                            <?php echo userAvatarMarkup($user['name'], '', 'avatar avatar-lg'); ?>
-                            <span class="muted-text">No avatar uploaded yet.</span>
-                        </p>
+        <div class="panel-body">
+            <form method="post" action="<?php echo BASE_URL; ?>/pages/profile.php" enctype="multipart/form-data">
+                <?php echo csrfField(); ?>
+                <div class="field<?php echo isset($errors['name']) ? ' has-error' : ''; ?>">
+                    <label for="name">Name</label>
+                    <input type="text" id="name" name="name" maxlength="100" value="<?php echo e($name); ?>" required>
+                    <?php if (isset($errors['name'])): ?>
+                        <span class="error"><?php echo e($errors['name']); ?></span>
                     <?php endif; ?>
-
-                    <dl class="detail-list">
-                        <dt>Name</dt>
-                        <dd><?php echo e($user['name']); ?></dd>
-                        <dt>Email</dt>
-                        <dd><?php echo e($user['email']); ?></dd>
-                        <dt>Role</dt>
-                        <dd><span class="role-chip role-chip-<?php echo e($user['role']); ?>"><?php echo e($user['role']); ?></span></dd>
-                    </dl>
                 </div>
-            </section>
-        </aside>
-    </div>
+
+                <div class="field<?php echo isset($errors['avatar']) ? ' has-error' : ''; ?>">
+                    <label for="avatar">Avatar (JPG or PNG, up to 2 MB)</label>
+                    <input type="file" id="avatar" name="avatar" accept="image/jpeg,image/png">
+                    <?php if (isset($errors['avatar'])): ?>
+                        <span class="error"><?php echo e($errors['avatar']); ?></span>
+                    <?php endif; ?>
+                </div>
+
+                <button type="submit" class="btn btn-primary">Save profile</button>
+            </form>
+        </div>
+    </section>
 <?php endif; ?>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

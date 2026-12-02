@@ -120,7 +120,7 @@ require_once BASE_PATH . '/includes/header.php';
                 <a class="project-card-open" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo (int) $team['id']; ?>" aria-label="Open project: <?php echo e($team['title']); ?>"></a>
                 <div class="card-body">
                     <div class="project-card-title-row">
-                        <h2><?php echo e($team['title']); ?></h2>
+                        <h2><span class="dashboard-project-progress-icon project-card-icon <?php echo e($team['color_class']); ?>" aria-hidden="true"><?php echo $nav_icons['folder']; ?></span><?php echo e($team['title']); ?></h2>
                         <span class="card-tag project-card-status <?php echo e($team['status_display']['class']); ?>">
                             <?php echo e($team['status_display']['label']); ?>
                         </span>

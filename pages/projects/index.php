@@ -203,7 +203,7 @@ require_once BASE_PATH . '/includes/header.php';
                 <a class="project-card-open" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo (int) $project['id']; ?>" aria-label="Open project: <?php echo e($project['title']); ?>"></a>
                 <div class="card-body">
                     <div class="project-card-title-row">
-                        <h2><?php echo e($project['title']); ?></h2>
+                        <h2><span class="dashboard-project-progress-icon project-card-icon <?php echo e($project['color_class']); ?>" aria-hidden="true"><?php echo $nav_icons['folder']; ?></span><?php echo e($project['title']); ?></h2>
                         <span class="card-tag project-card-status <?php echo e($project['status_display']['class']); ?>">
                             <?php echo e($project['status_display']['label']); ?>
                         </span>
@@ -256,7 +256,7 @@ require_once BASE_PATH . '/includes/header.php';
                 </div>
 
                 <?php if ($is_admin): ?>
-                    <dialog id="project-actions-<?php echo (int) $project['id']; ?>" aria-labelledby="project-actions-title-<?php echo (int) $project['id']; ?>">
+                    <dialog class="task-action-dialog task-override-dialog" id="project-actions-<?php echo (int) $project['id']; ?>" aria-labelledby="project-actions-title-<?php echo (int) $project['id']; ?>">
                         <div>
                             <header>
                                 <h2 id="project-actions-title-<?php echo (int) $project['id']; ?>">Project actions</h2>
@@ -265,11 +265,13 @@ require_once BASE_PATH . '/includes/header.php';
                                 </form>
                             </header>
                             <p><?php echo e($project['title']); ?></p>
-                            <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/edit.php?id=<?php echo (int) $project['id']; ?>" aria-haspopup="dialog" aria-controls="edit-project-dialog" data-action-dialog="edit-project-dialog" data-dialog-src="<?php echo BASE_URL; ?>/pages/projects/edit.php?id=<?php echo (int) $project['id']; ?>&amp;modal=1">Edit</a>
                             <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/delete.php" onsubmit="return confirm('Delete this project? Its tasks, comments, submissions, and uploaded files will also be deleted.');">
                                 <?php echo csrfField(); ?>
                                 <input type="hidden" name="id" value="<?php echo (int) $project['id']; ?>">
-                                <button type="submit" class="btn btn-danger">Delete</button>
+                                <div class="page-actions">
+                                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/edit.php?id=<?php echo (int) $project['id']; ?>" aria-haspopup="dialog" aria-controls="edit-project-dialog" data-action-dialog="edit-project-dialog" data-dialog-src="<?php echo BASE_URL; ?>/pages/projects/edit.php?id=<?php echo (int) $project['id']; ?>&amp;modal=1">Edit</a>
+                                    <button type="submit" class="btn btn-danger">Delete</button>
+                                </div>
                             </form>
                         </div>
                     </dialog>

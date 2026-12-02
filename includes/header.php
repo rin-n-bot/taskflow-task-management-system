@@ -67,6 +67,9 @@ $nav_paths = [
     'tasks' => 'M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4 6.5h.01M4 12h.01M4 17.5h.01',
     'inbox' => 'M4 13.5 6.5 6h11l2.5 7.5V18H4zM4 13.5h4l1 2h6l1-2h4',
     'folder' => 'M3.5 7h6l2 2h9v9.5h-17z',
+    'progress' => 'M12 3a9 9 0 1 0 9 9M12 7v5l3 2',
+    'completed' => 'M22 11.08V12a10 10 0 1 1-5.93-9.14M9 11l3 3L22 4',
+    'clock' => 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l3 2',
     'users' => 'M9 11.5a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM3 20c0-3.3 2.7-5.6 6-5.6s6 2.3 6 5.6M16.4 5.6a3 3 0 0 1 0 5.8M17.6 14.6c2.1.7 3.4 2.5 3.4 5.4',
     'user' => 'M12 12.2a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4',
     'logout' => 'M15 4h4v16h-4M10 8l-4 4 4 4M6.5 12H15',
@@ -141,7 +144,9 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                             <p class="nav-label">Your projects</p>
                             <?php foreach ($sidebar_projects as $sidebar_project): ?>
                                 <a class="nav-item nav-project-item<?php echo isset($active_sidebar_project_id) && (int) $active_sidebar_project_id === (int) $sidebar_project['id'] ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo (int) $sidebar_project['id']; ?>&amp;tab=tasks"<?php echo isset($active_sidebar_project_id) && (int) $active_sidebar_project_id === (int) $sidebar_project['id'] ? ' aria-current="page"' : ''; ?>>
-                                    <span class="nav-project-dot <?php echo e(getProjectColorClass($sidebar_project['color'])); ?>" aria-hidden="true"></span>
+                                    <span class="nav-project-icon <?php echo e(getProjectColorClass($sidebar_project['color'])); ?>" aria-hidden="true">
+                                        <?php echo $nav_icons['folder']; ?>
+                                    </span>
                                     <span><?php echo e($sidebar_project['title']); ?></span>
                                 </a>
                             <?php endforeach; ?>

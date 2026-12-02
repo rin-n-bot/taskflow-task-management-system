@@ -625,7 +625,9 @@ require_once BASE_PATH . '/includes/header.php';
                     <?php if ($project_id === 0): ?>
                         <span role="columnheader">Project</span>
                     <?php endif; ?>
-                    <span role="columnheader" class="task-list-actions-heading sr-only">Actions</span>
+                    <?php if ($role !== 'member'): ?>
+                        <span role="columnheader" class="task-list-actions-heading sr-only">Actions</span>
+                    <?php endif; ?>
                 </div>
             <?php $first_task_group = true; ?>
             <?php foreach ($task_groups as $group_label => $group_tasks): ?>
@@ -686,60 +688,48 @@ require_once BASE_PATH . '/includes/header.php';
                                             <span><?php echo e($task['project_title']); ?></span>
                                         </div>
                                     <?php endif; ?>
-                                    <div class="task-list-cell task-action-cell" role="cell">
-                                        <?php if ($is_review_queue): ?>
-                                            <?php if ($is_manager): ?>
-                                                <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php">
-                                                    <?php echo csrfField(); ?>
-                                                    <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
-                                                    <input type="hidden" name="action" value="approve">
-                                                    <input type="hidden" name="return" value="queue">
-                                                    <button type="submit" class="btn btn-primary">
-                                                        <svg class="task-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                                            <path d="m5 12 4 4L19 6"></path>
-                                                        </svg>
-                                                        Approve
-                                                    </button>
-                                                </form>
+                                    <?php if ($role !== 'member'): ?>
+                                        <div class="task-list-cell task-action-cell" role="cell">
+                                            <?php if ($is_review_queue): ?>
+                                                <?php if ($is_manager): ?>
+                                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/review.php">
+                                                        <?php echo csrfField(); ?>
+                                                        <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
+                                                        <input type="hidden" name="action" value="approve">
+                                                        <input type="hidden" name="return" value="queue">
+                                                        <button type="submit" class="btn btn-primary">
+                                                            <svg class="task-toolbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                                <path d="m5 12 4 4L19 6"></path>
+                                                            </svg>
+                                                            Approve
+                                                        </button>
+                                                    </form>
+                                                <?php endif; ?>
                                             <?php endif; ?>
-                                        <?php endif; ?>
-                                        <?php if (!$is_admin): ?>
-                                            <button type="button" class="btn task-action-trigger" aria-label="Open actions for <?php echo e($task['title']); ?>" aria-haspopup="dialog" aria-controls="task-actions-<?php echo (int) $task['id']; ?>" data-action-dialog="task-actions-<?php echo (int) $task['id']; ?>">&#8942;</button>
-                                            <dialog class="task-action-dialog" id="task-actions-<?php echo (int) $task['id']; ?>" aria-labelledby="task-actions-title-<?php echo (int) $task['id']; ?>">
-                                                <div>
-                                                    <header>
-                                                        <h2 id="task-actions-title-<?php echo (int) $task['id']; ?>">Task actions</h2>
-                                                        <form method="dialog">
-                                                            <button type="submit" class="btn" aria-label="Close actions">&times;</button>
-                                                        </form>
-                                                    </header>
-                                                    <p><?php echo e($task['title']); ?></p>
-                                                    <div class="page-actions">
-                                                        <?php if ($role === 'member' && $task['status'] === 'todo'): ?>
-                                                            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>">
-                                                                <?php echo csrfField(); ?>
-                                                                <input type="hidden" name="action" value="start">
-                                                                <button type="submit" class="btn btn-primary">Start task</button>
+                                            <?php if ($is_manager): ?>
+                                                <button type="button" class="btn task-action-trigger" aria-label="Open actions for <?php echo e($task['title']); ?>" aria-haspopup="dialog" aria-controls="task-actions-<?php echo (int) $task['id']; ?>" data-action-dialog="task-actions-<?php echo (int) $task['id']; ?>">&#8942;</button>
+                                                <dialog class="task-action-dialog" id="task-actions-<?php echo (int) $task['id']; ?>" aria-labelledby="task-actions-title-<?php echo (int) $task['id']; ?>">
+                                                    <div>
+                                                        <header>
+                                                            <h2 id="task-actions-title-<?php echo (int) $task['id']; ?>">Task actions</h2>
+                                                            <form method="dialog">
+                                                                <button type="submit" class="btn" aria-label="Close actions">&times;</button>
                                                             </form>
-                                                        <?php elseif ($role === 'member' && $task['status'] === 'in_progress'): ?>
-                                                            <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/submit.php?id=<?php echo (int) $task['id']; ?>">
-                                                                <?php echo csrfField(); ?>
-                                                                <input type="hidden" name="return" value="drawer">
-                                                                <button type="submit" class="btn btn-primary" <?php echo (int) $task['draft_file_count'] === 0 ? 'disabled' : ''; ?>>Submit work</button>
-                                                            </form>
-                                                        <?php elseif ($is_manager): ?>
+                                                        </header>
+                                                        <p><?php echo e($task['title']); ?></p>
+                                                        <div class="page-actions">
                                                             <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>">Edit</a>
                                                             <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/delete.php" onsubmit="return confirm('Delete this task and its related submissions and comments?');">
                                                                 <?php echo csrfField(); ?>
                                                                 <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">
                                                                 <button type="submit" class="btn btn-danger">Delete</button>
                                                             </form>
-                                                        <?php endif; ?>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            </dialog>
-                                        <?php endif; ?>
-                                    </div>
+                                                </dialog>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endif; ?>
                                 </div>
                             <?php endforeach; ?>
                         </div>

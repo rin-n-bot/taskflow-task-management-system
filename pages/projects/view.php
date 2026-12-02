@@ -187,7 +187,7 @@ require_once BASE_PATH . '/includes/header.php';
 
 <div class="page-head">
     <div>
-        <h1><?php echo e($project['title'] ?? 'Project'); ?></h1>
+        <h1><span class="dashboard-project-progress-icon project-title-icon <?php echo e($project['color_class']); ?>" aria-hidden="true"><?php echo $nav_icons['folder']; ?></span><?php echo e($project['title'] ?? 'Project'); ?></h1>
         <p>Project details, tasks, and team.</p>
     </div>
 </div>
@@ -202,15 +202,12 @@ require_once BASE_PATH . '/includes/header.php';
 
 <nav class="project-tabs" aria-label="Project sections">
     <a class="project-tab<?php echo $tab === 'about' ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo $project_id; ?>&amp;tab=about" <?php echo $tab === 'about' ? 'aria-current="page"' : ''; ?>>
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
         About
     </a>
     <a class="project-tab<?php echo $tab === 'tasks' ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo $project_id; ?>&amp;tab=tasks" <?php echo $tab === 'tasks' ? 'aria-current="page"' : ''; ?>>
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="m3.5 6 .8.8 1.7-1.7M3.5 12l.8.8 1.7-1.7M3.5 18l.8.8 1.7-1.7"/></svg>
         Tasks
     </a>
     <a class="project-tab" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         Team
     </a>
     <?php if ($tab === 'tasks' && $db_error === ''): ?>
