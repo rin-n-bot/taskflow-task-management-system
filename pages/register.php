@@ -59,16 +59,19 @@ require_once BASE_PATH . '/includes/header.php';
 ?>
 
 <section aria-labelledby="register-promo-heading">
-    <a href="<?php echo BASE_URL; ?>/index.php"><span class="brand-mark" aria-hidden="true"></span><strong>Task Flow</strong></a>
+    <div class="auth-brand"><span class="brand-mark" aria-hidden="true"></span><strong>Task Flow</strong></div>
+    <div class="auth-app-preview" aria-hidden="true">
+        <img src="<?php echo BASE_URL; ?>/assets/images/auth-task-preview.png" alt="">
+        <img class="auth-app-preview-person" src="<?php echo BASE_URL; ?>/assets/images/auth-mockup-person.png" alt="">
+    </div>
     <div>
         <h1 id="register-promo-heading">Bring your team's work into focus.</h1>
-        <p>Projects, tasks, and progress stay together, so everyone can see what needs attention.</p>
     </div>
     <p>Plan the work. Share progress. Finish together.</p>
 </section>
 
 <section aria-labelledby="register-heading">
-    <div>
+    <div class="auth-form-content">
         <h2 id="register-heading">Create your account</h2>
         <p>Get your team organized in Task Flow.</p>
 
@@ -116,6 +119,7 @@ require_once BASE_PATH . '/includes/header.php';
 
         <p>Already have an account? <a href="<?php echo BASE_URL; ?>/pages/login.php">Login</a></p>
     </div>
+    <span class="auth-illustration-frame" aria-hidden="true"><img class="auth-illustration" src="<?php echo BASE_URL; ?>/assets/images/auth-checklist.png" alt=""></span>
 </section>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

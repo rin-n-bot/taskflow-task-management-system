@@ -138,6 +138,16 @@ $submissions = [];
 $submission_error = '';
 $attachment_count = 0;
 $draft_attachment_count = 0;
+$attachment_type_classes = [
+    'pdf' => 'pdf',
+    'png' => 'image',
+    'jpg' => 'image',
+    'jpeg' => 'image',
+    'docx' => 'document',
+    'xlsx' => 'spreadsheet',
+    'pptx' => 'presentation',
+    'txt' => 'text',
+];
 
 try {
     $stmt = $pdo->prepare(
@@ -152,7 +162,7 @@ try {
                       AND latest_draft.user_id = s.user_id
                       AND latest_draft.status = \'draft\'
                 )) AS is_latest_draft,
-                s.submitted_at, f.id AS file_id, f.original_name
+                s.submitted_at, f.id AS file_id, f.original_name, f.file_size
          FROM submissions s
          LEFT JOIN submission_files f ON f.submission_id = s.id
          WHERE s.task_id = ?
@@ -174,9 +184,13 @@ try {
         }
 
         if ($row['file_id'] !== null) {
+            $file_extension = strtolower(pathinfo($row['original_name'], PATHINFO_EXTENSION));
             $submissions[$submission_id]['files'][] = [
                 'id' => (int) $row['file_id'],
                 'original_name' => $row['original_name'],
+                'file_type' => strtoupper($file_extension) ?: 'FILE',
+                'file_type_class' => $attachment_type_classes[$file_extension] ?? 'default',
+                'file_size_label' => number_format((int) ceil((int) $row['file_size'] / 1024)) . ' KB',
                 'can_delete' => $access === 'member'
                     && (int) $row['submitter_id'] === $user_id
                     && (($row['submission_status'] === 'draft' && $can_submit)
@@ -503,7 +517,7 @@ if ($is_modal_request):
     </div>
     <div class="page-actions">
         <?php if ($access === 'manager' && !$is_modal_request): ?>
-            <a class="btn task-detail-icon-button" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>"<?php echo $is_modal_request ? ' target="_top"' : ''; ?> aria-label="Edit task" title="Edit task">
+            <a class="btn task-detail-icon-button" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>" aria-haspopup="dialog" aria-controls="edit-task-dialog" data-action-dialog="edit-task-dialog" data-dialog-src="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>&amp;modal=1" aria-label="Edit task" title="Edit task">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m15 5 4 4M4 20l4.5-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.5 16 4 20Z"></path>
                 </svg>
@@ -693,36 +707,31 @@ if ($is_modal_request):
         <section class="panel task-submissions-panel">
             <div class="panel-head">
                 <h2>Attachments <span class="task-section-count"><?php echo $attachment_count; ?></span></h2>
+            </div>
+            <div class="panel-body">
                 <?php if ($can_submit): ?>
                     <form class="task-attachment-upload-form" method="post" action="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?><?php echo $is_modal_request ? '&amp;modal=1' : ''; ?>" enctype="multipart/form-data">
                         <?php echo csrfField(); ?>
                         <input type="hidden" name="action" value="upload_attachments">
-                        <label class="task-attachment-upload-button" for="task-attachment-files">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v5h14v-5"/></svg>
-                            <span>Upload</span>
-                        </label>
-                        <input class="task-attachment-file-input" type="file" id="task-attachment-files" name="files[]" multiple accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.pptx,.txt" aria-label="Choose attachments to upload">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.1-8.5 8.5a5.2 5.2 0 0 1-7.4-7.4l9.2-9.1a3.5 3.5 0 0 1 5 5l-9.2 9.2a1.8 1.8 0 0 1-2.5-2.5l8.5-8.5"/></svg>
+                        <span>Drop files or click to attach</span>
+                        <input class="task-attachment-file-input" type="file" id="task-attachment-files" name="files[]" multiple accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.pptx,.txt" aria-label="Drop files or click to attach">
                     </form>
                 <?php endif; ?>
-            </div>
-            <div class="panel-body">
-                <?php if (empty($submissions) && $submission_error === '' && !isset($errors['general'])): ?>
+                <?php if (empty($submissions) && ($access === 'admin' || $access === 'manager')): ?>
                     <p class="empty"><?php echo emptyStateIconMarkup(); ?>No attachments yet.</p>
-                <?php else: ?>
+                <?php endif; ?>
+                <?php if (!empty($submissions)): ?>
+                    <ul class="task-submission-files">
                     <?php foreach ($submissions as $submission): ?>
-                        <article>
-                            <?php if ($submission['status'] === 'draft'): ?>
-                                <p class="task-submission-draft-label">Draft attachments</p>
-                            <?php else: ?>
-                                <p class="muted-text task-submission-time"><?php echo e(date('M j, Y g:i a', strtotime($submission['submitted_at']))); ?></p>
-                            <?php endif; ?>
-                            <ul class="task-submission-files">
-                                <?php foreach ($submission['files'] as $file): ?>
-                                    <li>
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                            <path d="M10 13.5 14.5 9a3.2 3.2 0 0 1 4.5 4.5l-6.5 6.5a5 5 0 0 1-7-7L12 6.5a6.5 6.5 0 0 1 9.2 9.2l-6 6"></path>
-                                        </svg>
-                                        <a href="<?php echo BASE_URL; ?>/pages/tasks/download.php?id=<?php echo (int) $file['id']; ?>"<?php echo $is_modal_request ? ' target="_top"' : ''; ?>><?php echo e($file['original_name']); ?></a>
+                        <?php foreach ($submission['files'] as $file): ?>
+                            <li class="task-attachment-entry">
+                                <?php if ($submission['status'] === 'draft'): ?>
+                                    <p class="task-submission-draft-label">Draft attachments</p>
+                                <?php else: ?>
+                                    <p class="muted-text task-submission-time"><?php echo e(date('M j, Y g:i a', strtotime($submission['submitted_at']))); ?></p>
+                                <?php endif; ?>
+                                <div class="task-attachment-card">
                                         <?php if ($file['can_delete']): ?>
                                             <form class="task-attachment-remove-form" method="post" action="<?php echo BASE_URL; ?>/pages/tasks/attachment_delete.php">
                                                 <?php echo csrfField(); ?>
@@ -731,11 +740,25 @@ if ($is_modal_request):
                                                 <button type="submit" class="task-attachment-remove" aria-label="Remove <?php echo e($file['original_name']); ?>" title="Remove attachment">&times;</button>
                                             </form>
                                         <?php endif; ?>
-                                    </li>
-                                <?php endforeach; ?>
-                            </ul>
-                        </article>
+                                        <div class="task-attachment-preview" aria-hidden="true">
+                                            <span class="task-attachment-sheet">
+                                                <span class="task-attachment-line task-attachment-line-long"></span>
+                                                <span class="task-attachment-line"></span>
+                                                <span class="task-attachment-line task-attachment-line-short"></span>
+                                                <span class="task-attachment-line"></span>
+                                                <span class="task-attachment-line task-attachment-line-short"></span>
+                                            </span>
+                                            <span class="task-attachment-type task-attachment-type-<?php echo e($file['file_type_class']); ?>"><?php echo e($file['file_type']); ?></span>
+                                        </div>
+                                        <div class="task-attachment-copy">
+                                            <a class="task-attachment-name" href="<?php echo BASE_URL; ?>/pages/tasks/download.php?id=<?php echo (int) $file['id']; ?>"<?php echo $is_modal_request ? ' target="_top"' : ''; ?>><?php echo e($file['original_name']); ?></a>
+                                            <span class="task-attachment-details"><?php echo e($file['file_type']); ?> &middot; <?php echo e($file['file_size_label']); ?></span>
+                                        </div>
+                                </div>
+                            </li>
+                        <?php endforeach; ?>
                     <?php endforeach; ?>
+                    </ul>
                 <?php endif; ?>
             </div>
         </section>

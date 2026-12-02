@@ -24,7 +24,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.5v13L18 12 8 5.5Z"></path></svg>
             </button>
             <?php if ($is_manager): ?>
-                <a class="btn task-detail-icon-button" href="#" target="_top" data-task-header-edit aria-label="Edit task" title="Edit task" hidden>
+                <a class="btn task-detail-icon-button" href="#" target="_top" data-task-header-edit data-action-dialog="edit-task-dialog" aria-haspopup="dialog" aria-controls="edit-task-dialog" aria-label="Edit task" title="Edit task" hidden>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="m15 5 4 4M4 20l4.5-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.5 16 4 20Z"></path>
                     </svg>

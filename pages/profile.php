@@ -5,6 +5,11 @@ require_once BASE_PATH . '/includes/auth.php';
 
 requireLogin();
 
+if (($_GET['modal'] ?? '') !== '1') {
+    header('Location: ' . BASE_URL . '/pages/dashboard.php');
+    exit;
+}
+
 $user_id = (int) $_SESSION['user_id'];
 $errors = [];
 $name = '';
@@ -12,7 +17,7 @@ $user = [];
 $notice = '';
 
 try {
-    $stmt = $pdo->prepare('SELECT name, email, role, avatar FROM users WHERE id = ?');
+    $stmt = $pdo->prepare('SELECT name, avatar FROM users WHERE id = ?');
     $stmt->execute([$user_id]);
     $user = $stmt->fetch();
 } catch (PDOException $e) {
@@ -31,7 +36,8 @@ if ($user !== []) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $user !== []) {
     if (!verifyCsrf()) {
-        header('Location: ' . BASE_URL . '/pages/profile.php?msg=csrf_failed');
+        $redirect_query = '?modal=1&msg=csrf_failed';
+        header('Location: ' . BASE_URL . '/pages/profile.php' . $redirect_query);
         exit;
     }
 
@@ -126,6 +132,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $user !== []) {
                 $stmt->execute([$name, $avatar_name, $user_id]);
 
                 $_SESSION['name'] = $name;
+                $_SESSION['avatar'] = $avatar_name;
 
                 if ($new_avatar_path !== '' && !empty($user['avatar'])
                     && basename($user['avatar']) === $user['avatar']) {
@@ -135,7 +142,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $user !== []) {
                     }
                 }
 
-                header('Location: ' . BASE_URL . '/pages/profile.php?msg=updated');
+                $redirect_query = '?modal=1&msg=updated';
+                header('Location: ' . BASE_URL . '/pages/profile.php' . $redirect_query);
                 exit;
             } catch (PDOException $e) {
                 logError($e->getMessage());
@@ -156,53 +164,26 @@ if (($_GET['msg'] ?? '') === 'updated') {
     $notice = 'Invalid request. Please try again.';
 }
 
-$has_avatar = $user !== []
-    && !empty($user['avatar'])
-    && basename($user['avatar']) === $user['avatar']
-    && is_file(BASE_PATH . '/uploads/' . $user['avatar']);
-
-$page_title = 'Profile';
-$main_class = 'profile-page';
-require_once BASE_PATH . '/includes/header.php';
 ?>
-
-<div class="page-head">
-    <?php if ($user !== []): ?>
-        <div class="row">
-            <?php echo userAvatarMarkup($user['name'], $user['avatar'], 'avatar avatar-lg'); ?>
-            <div>
-                <div class="row">
-                    <h1><?php echo e($user['name']); ?></h1>
-                    <span class="role-chip role-chip-<?php echo e($user['role']); ?>"><?php echo e($user['role']); ?></span>
-                </div>
-                <p><?php echo e($user['email']); ?></p>
-                <?php if (!$has_avatar): ?>
-                    <p class="muted-text">No avatar uploaded yet.</p>
-                <?php endif; ?>
-            </div>
-        </div>
-    <?php else: ?>
-        <div>
-            <h1>Profile</h1>
-        </div>
-    <?php endif; ?>
-</div>
-
-<?php if ($notice !== ''): ?>
-    <div class="alert-success"><?php echo e($notice); ?></div>
-<?php endif; ?>
-
-<?php if (isset($errors['general'])): ?>
-    <div class="alert-error"><?php echo e($errors['general']); ?></div>
-<?php endif; ?>
-
-<?php if ($user !== []): ?>
-    <section class="panel">
-        <div class="panel-head">
-            <h2>Edit profile</h2>
-        </div>
-        <div class="panel-body">
-            <form method="post" action="<?php echo BASE_URL; ?>/pages/profile.php" enctype="multipart/form-data">
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Edit profile | Task Flow</title>
+        <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/style.css?v=<?php echo filemtime(BASE_PATH . '/assets/css/style.css'); ?>">
+        <script src="<?php echo BASE_URL; ?>/assets/js/action-dialog.js?v=<?php echo filemtime(BASE_PATH . '/assets/js/action-dialog.js'); ?>" defer></script>
+    </head>
+    <body class="theme-light task-create-modal-page profile-edit-modal-page">
+        <main class="task-create-embedded profile-edit-form-shell">
+            <?php if ($notice !== ''): ?>
+                <div class="alert-success"><?php echo e($notice); ?></div>
+            <?php endif; ?>
+            <?php if (isset($errors['general'])): ?>
+                <div class="alert-error"><?php echo e($errors['general']); ?></div>
+            <?php endif; ?>
+            <?php if ($user !== []): ?>
+            <form class="profile-edit-form" method="post" action="<?php echo BASE_URL; ?>/pages/profile.php?modal=1" enctype="multipart/form-data">
                 <?php echo csrfField(); ?>
                 <div class="field<?php echo isset($errors['name']) ? ' has-error' : ''; ?>">
                     <label for="name">Name</label>
@@ -214,16 +195,31 @@ require_once BASE_PATH . '/includes/header.php';
 
                 <div class="field<?php echo isset($errors['avatar']) ? ' has-error' : ''; ?>">
                     <label for="avatar">Avatar (JPG or PNG, up to 2 MB)</label>
-                    <input type="file" id="avatar" name="avatar" accept="image/jpeg,image/png">
+                    <div class="profile-avatar-dropzone">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m21.4 11.1-8.5 8.5a5.2 5.2 0 0 1-7.4-7.4l9.2-9.1a3.5 3.5 0 0 1 5 5l-9.2 9.2a1.8 1.8 0 0 1-2.5-2.5l8.5-8.5"></path>
+                        </svg>
+                        <span id="avatar-upload-prompt">Drop files or click to attach</span>
+                        <input type="file" id="avatar" name="avatar" accept="image/jpeg,image/png" aria-describedby="avatar-upload-prompt">
+                    </div>
                     <?php if (isset($errors['avatar'])): ?>
                         <span class="error"><?php echo e($errors['avatar']); ?></span>
                     <?php endif; ?>
                 </div>
 
-                <button type="submit" class="btn btn-primary">Save profile</button>
+                <div class="profile-edit-form-actions">
+                    <button type="submit" class="btn btn-primary">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M5 4h12l3 3v13H4V4h1Z"></path>
+                            <path d="M8 4v6h8V4M8 20v-6h8v6"></path>
+                        </svg>
+                        Save profile
+                    </button>
+                </div>
             </form>
-        </div>
-    </section>
-<?php endif; ?>
-
-<?php require_once BASE_PATH . '/includes/layout_end.php'; ?>
+            <?php endif; ?>
+        </main>
+    </body>
+    </html>
+<?php
+exit;

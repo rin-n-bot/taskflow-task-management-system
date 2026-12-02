@@ -20,6 +20,17 @@
                         ></iframe>
                     </dialog>
                 <?php endif; ?>
+                <?php if (($_SESSION['role'] ?? '') === 'manager' && ($page_title ?? '') !== 'Edit task'): ?>
+                    <dialog class="task-create-modal" id="edit-task-dialog" data-return-url="<?php echo BASE_URL; ?>/pages/tasks/index.php" aria-labelledby="edit-task-dialog-title">
+                        <div class="task-create-modal-head">
+                            <h2 id="edit-task-dialog-title">Edit task</h2>
+                            <form method="dialog">
+                                <button type="submit" class="btn" aria-label="Close edit task dialog">&times;</button>
+                            </form>
+                        </div>
+                        <iframe title="Edit a task" data-dialog-frame height="320"></iframe>
+                    </dialog>
+                <?php endif; ?>
                 <?php if (($_SESSION['role'] ?? '') === 'admin' && ($page_title ?? '') !== 'New project'): ?>
                     <dialog class="task-create-modal" id="new-project-dialog" data-return-url="<?php echo BASE_URL; ?>/pages/projects/index.php" aria-labelledby="new-project-dialog-title">
                         <div class="task-create-modal-head">

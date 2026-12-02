@@ -1,4 +1,150 @@
+var profile_edit_popover = document.getElementById('profile-edit-popover');
+var profile_edit_frame = profile_edit_popover
+    ? profile_edit_popover.querySelector('[data-dialog-frame]')
+    : null;
+var profile_edit_avatar = profile_edit_popover
+    ? profile_edit_popover.querySelector('.profile-edit-popover-avatar')
+    : null;
+var profile_edit_avatar_original = profile_edit_avatar
+    ? profile_edit_avatar.cloneNode(true)
+    : null;
+
+function restoreProfileEditAvatar() {
+    if (!profile_edit_popover || !profile_edit_avatar_original) {
+        return;
+    }
+
+    var current_avatar = profile_edit_popover.querySelector('.profile-edit-popover-avatar');
+    if (current_avatar) {
+        var original_avatar = profile_edit_avatar_original.cloneNode(true);
+        current_avatar.replaceWith(original_avatar);
+        profile_edit_avatar = original_avatar;
+    }
+}
+
+if (profile_edit_popover) {
+    profile_edit_popover.addEventListener('toggle', function () {
+        var is_open = profile_edit_popover.matches(':popover-open');
+        var active_anchor = profile_edit_popover.getAttribute('data-anchor');
+
+        document.querySelectorAll('[data-profile-popover-anchor]').forEach(function (trigger) {
+            var is_active_trigger = is_open
+                && trigger.getAttribute('data-profile-popover-anchor') === active_anchor;
+            trigger.setAttribute('aria-expanded', is_active_trigger ? 'true' : 'false');
+        });
+    });
+}
+
+if (profile_edit_frame) {
+    profile_edit_frame.addEventListener('load', restoreProfileEditAvatar);
+
+    window.addEventListener('message', function (event) {
+        if (event.origin !== window.location.origin
+            || event.source !== profile_edit_frame.contentWindow
+            || !event.data) {
+            return;
+        }
+
+        if (event.data.type === 'taskflow:profile-avatar-preview'
+            && typeof event.data.dataUrl === 'string'
+            && /^data:image\/(png|jpeg);base64,/i.test(event.data.dataUrl)) {
+            var avatar_image = profile_edit_popover.querySelector('.profile-edit-popover-avatar');
+
+            if (avatar_image && avatar_image.tagName === 'IMG') {
+                avatar_image.src = event.data.dataUrl;
+            } else if (avatar_image) {
+                var preview_image = document.createElement('img');
+                preview_image.className = avatar_image.className;
+                preview_image.alt = '';
+                preview_image.src = event.data.dataUrl;
+                avatar_image.replaceWith(preview_image);
+            }
+
+            return;
+        }
+
+        if (event.data.type === 'taskflow:profile-updated') {
+            profile_edit_popover.hidePopover();
+            window.location.reload();
+        }
+    });
+}
+
+// The embedded profile form notifies the parent after a successful save.
+var profile_modal_query = new URLSearchParams(window.location.search);
+if (window.parent !== window
+    && profile_modal_query.get('modal') === '1'
+    && profile_modal_query.get('msg') === 'updated') {
+    window.parent.postMessage({ type: 'taskflow:profile-updated' }, window.location.origin);
+}
+
+var profile_avatar_input = document.getElementById('avatar');
+if (profile_avatar_input && window.parent !== window && profile_modal_query.get('modal') === '1') {
+    profile_avatar_input.addEventListener('change', function () {
+        var selected_file = profile_avatar_input.files[0];
+        if (!selected_file
+            || (selected_file.type !== 'image/jpeg' && selected_file.type !== 'image/png')
+            || selected_file.size > 2 * 1024 * 1024) {
+            return;
+        }
+
+        var avatar_reader = new FileReader();
+        avatar_reader.addEventListener('load', function () {
+            if (typeof avatar_reader.result === 'string') {
+                window.parent.postMessage({
+                    type: 'taskflow:profile-avatar-preview',
+                    dataUrl: avatar_reader.result
+                }, window.location.origin);
+            }
+        });
+        avatar_reader.readAsDataURL(selected_file);
+    });
+}
+
+document.addEventListener('change', function (event) {
+    var attachment_input = event.target.closest('.task-attachment-file-input');
+    if (!attachment_input || attachment_input.files.length === 0 || !attachment_input.form) {
+        return;
+    }
+
+    if (typeof attachment_input.form.requestSubmit === 'function') {
+        attachment_input.form.requestSubmit();
+    } else {
+        attachment_input.form.submit();
+    }
+});
+
 document.addEventListener('click', function (event) {
+    var profile_popover_close = event.target.closest('[data-profile-popover-close]');
+
+    if (profile_popover_close && profile_edit_popover) {
+        profile_edit_popover.hidePopover();
+        return;
+    }
+
+    var profile_popover_trigger = event.target.closest('[data-profile-popover-anchor]');
+
+    if (profile_popover_trigger && profile_edit_popover) {
+        var profile_anchor = profile_popover_trigger.getAttribute('data-profile-popover-anchor');
+        var same_profile_anchor = profile_edit_popover.matches(':popover-open')
+            && profile_edit_popover.getAttribute('data-anchor') === profile_anchor;
+
+        if (same_profile_anchor) {
+            event.preventDefault();
+            profile_edit_popover.hidePopover();
+            return;
+        }
+
+        profile_edit_popover.setAttribute('data-anchor', profile_anchor);
+
+        var profile_frame_src = profile_edit_frame
+            ? profile_edit_frame.getAttribute('data-src')
+            : '';
+        if (profile_frame_src && !profile_edit_frame.getAttribute('src')) {
+            profile_edit_frame.setAttribute('src', profile_frame_src);
+        }
+    }
+
     var parent_override_trigger = event.target.closest('[data-parent-admin-override]');
 
     if (parent_override_trigger && window.parent !== window) {
@@ -956,7 +1102,9 @@ function setupCreateDialogFrame(action_dialog, return_path) {
     dialog_frame.addEventListener('load', function () {
         restoreCreateDialogPickerMenus(dialog_frame);
         resizeCreateDialogFrame(dialog_frame);
-        closeDialogOnListReturn(action_dialog, dialog_frame, return_path);
+        if (return_path) {
+            closeDialogOnListReturn(action_dialog, dialog_frame, return_path);
+        }
 
         try {
             var frame_document = dialog_frame.contentDocument;
@@ -1029,7 +1177,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
     var task_dialog = document.getElementById('new-task-dialog');
     var task_view_dialog = document.getElementById('task-view-dialog');
+    setupCreateDialogFrame(profile_edit_popover, null);
     setupCreateDialogFrame(task_dialog, '/pages/tasks/index.php');
+    setupCreateDialogFrame(document.getElementById('edit-task-dialog'), '/pages/tasks/index.php');
     setupCreateDialogFrame(document.getElementById('new-project-dialog'), '/pages/projects/index.php');
     setupCreateDialogFrame(document.getElementById('edit-project-dialog'), '/pages/projects/index.php');
 
@@ -1111,7 +1261,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     project_name.textContent = embedded_view.getAttribute('data-task-project') || '';
                 }
                 if (header_edit_link) {
-                    header_edit_link.href = embedded_view.getAttribute('data-task-edit-url') || '#';
+                    var edit_url = embedded_view.getAttribute('data-task-edit-url') || '#';
+                    header_edit_link.href = edit_url;
+                    header_edit_link.setAttribute('data-dialog-src', edit_url + '&modal=1');
                     header_edit_link.hidden = embedded_view.getAttribute('data-task-can-edit') !== 'true';
                 }
                 if (header_submit_button) {

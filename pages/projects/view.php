@@ -205,7 +205,7 @@ require_once BASE_PATH . '/includes/header.php';
         About
     </a>
     <a class="project-tab<?php echo $tab === 'tasks' ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo $project_id; ?>&amp;tab=tasks" <?php echo $tab === 'tasks' ? 'aria-current="page"' : ''; ?>>
-        Tasks
+        Board
     </a>
     <a class="project-tab" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
         Team

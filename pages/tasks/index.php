@@ -370,9 +370,9 @@ if ($project_info !== null) {
     $breadcrumb[] = ['label' => 'Tasks', 'url' => '/pages/tasks/index.php'];
 }
 
-$breadcrumb[] = ['label' => $is_review_queue ? 'Review queue' : 'Tasks', 'url' => null];
+$breadcrumb[] = ['label' => $is_review_queue ? 'Review Queue' : 'Tasks', 'url' => null];
 
-$page_title = $is_review_queue ? 'Review queue' : ($role === 'member' ? 'My tasks' : 'Tasks');
+$page_title = $is_review_queue ? 'Review Queue' : ($role === 'member' ? 'My tasks' : 'Tasks');
 $main_class = 'task-list-page';
 require_once BASE_PATH . '/includes/header.php';
 ?>
@@ -718,7 +718,7 @@ require_once BASE_PATH . '/includes/header.php';
                                                         </header>
                                                         <p><?php echo e($task['title']); ?></p>
                                                         <div class="page-actions">
-                                                            <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>">Edit</a>
+                                                            <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>" aria-haspopup="dialog" aria-controls="edit-task-dialog" data-action-dialog="edit-task-dialog" data-dialog-src="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $task['id']; ?>&amp;modal=1">Edit</a>
                                                             <form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/delete.php" onsubmit="return confirm('Delete this task and its related submissions and comments?');">
                                                                 <?php echo csrfField(); ?>
                                                                 <input type="hidden" name="id" value="<?php echo (int) $task['id']; ?>">

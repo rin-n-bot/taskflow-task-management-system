@@ -8,6 +8,7 @@ $is_auth_page = in_array($page_title, ['Log in', 'Register'], true);
 $current_role = $_SESSION['role'] ?? '';
 $has_action_dialogs = in_array($current_role, ['admin', 'manager', 'member'], true) && !$is_auth_page;
 $current_name = $_SESSION['name'] ?? '';
+$current_email = '';
 
 // Pages set their own trail; anything else falls back to the page title.
 if (empty($breadcrumb)) {
@@ -22,6 +23,14 @@ $sidebar_projects = [];
 
 if (isLoggedIn()) {
     $review_count = countAwaitingReview($pdo, (int) ($_SESSION['user_id'] ?? 0), $current_role);
+
+    try {
+        $account_stmt = $pdo->prepare('SELECT email FROM users WHERE id = ?');
+        $account_stmt->execute([(int) ($_SESSION['user_id'] ?? 0)]);
+        $current_email = (string) ($account_stmt->fetchColumn() ?: '');
+    } catch (PDOException $e) {
+        logError($e->getMessage());
+    }
 
     try {
         $project_sql = "SELECT p.id, p.title, p.status, p.color
@@ -54,12 +63,11 @@ $is_assigned_projects = $page_title === 'Assigned Projects';
 $tasks_nav_label = $current_role === 'member'
     ? 'My tasks'
     : 'Tasks';
-$is_review = $page_title === 'Review queue';
+$is_review = $page_title === 'Review Queue';
 $is_teams = $page_title === 'My teams' || ($current_role === 'member' && $is_assigned_projects);
 $is_projects = in_array($page_title, ['Projects', 'New project', 'Edit project', 'Project team'], true)
     || ($current_role === 'manager' && $is_assigned_projects);
-$is_users = $page_title === 'Users';
-$is_profile = $page_title === 'Profile';
+$is_users = $page_title === 'Manage Users';
 
 // Inline stroke icons, so the app needs no icon library.
 $nav_paths = [
@@ -99,10 +107,10 @@ foreach ($nav_paths as $icon_name => $icon_path) {
     <div class="layout">
         <?php if (!$is_auth_page): ?>
             <aside class="sidebar">
-                <a class="brand" href="<?php echo BASE_URL; ?>/index.php">
+                <div class="brand">
                     <span class="brand-mark" aria-hidden="true"></span>
                     <span>Task Flow</span>
-                </a>
+                </div>
 
                 <?php if (isLoggedIn()): ?>
                     <nav class="nav" aria-label="Main navigation">
@@ -152,36 +160,31 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                             <?php endforeach; ?>
                         <?php endif; ?>
 
-                        <p class="nav-label">Account</p>
-
                         <?php if ($current_role === 'admin'): ?>
+                            <p class="nav-label">Account</p>
                             <a class="nav-item<?php echo $is_users ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/admin/users.php">
                                 <?php echo $nav_icons['users']; ?>
                                 <span>Users</span>
                             </a>
                         <?php endif; ?>
 
-                        <a class="nav-item<?php echo $is_profile ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/profile.php">
-                            <?php echo $nav_icons['user']; ?>
-                            <span>Profile</span>
-                        </a>
-
-                        <form method="post" action="<?php echo BASE_URL; ?>/pages/logout.php">
-                            <?php echo csrfField(); ?>
-                            <button type="submit" class="nav-item">
-                                <?php echo $nav_icons['logout']; ?>
-                                <span>Log out</span>
+                        <div class="sidebar-user">
+                            <button type="button" class="sidebar-avatar-trigger" aria-label="Edit profile" title="Edit profile" aria-haspopup="dialog" aria-expanded="false" aria-controls="profile-edit-popover" popovertarget="profile-edit-popover" data-profile-popover-anchor="sidebar">
+                                <?php echo userAvatarMarkup($current_name, $_SESSION['avatar'] ?? ''); ?>
                             </button>
-                        </form>
+                            <div class="sidebar-user-meta">
+                                <div class="sidebar-user-name"><?php echo e($current_name); ?></div>
+                                <div class="sidebar-user-role"><?php echo e($current_role); ?></div>
+                            </div>
+                            <form method="post" action="<?php echo BASE_URL; ?>/pages/logout.php">
+                                <?php echo csrfField(); ?>
+                                <button type="submit" class="nav-item sidebar-logout" aria-label="Log out" title="Log out">
+                                    <?php echo $nav_icons['logout']; ?>
+                                </button>
+                            </form>
+                        </div>
                     </nav>
 
-                    <div class="sidebar-user">
-                        <?php echo userAvatarMarkup($current_name, $_SESSION['avatar'] ?? ''); ?>
-                        <div class="sidebar-user-meta">
-                            <div class="sidebar-user-name"><?php echo e($current_name); ?></div>
-                            <div class="sidebar-user-role"><?php echo e($current_role); ?></div>
-                        </div>
-                    </div>
                 <?php else: ?>
                     <nav class="nav" aria-label="Main navigation">
                         <p class="nav-label">Get started</p>
@@ -213,8 +216,29 @@ foreach ($nav_paths as $icon_name => $icon_path) {
                             <?php endif; ?>
                         <?php endforeach; ?>
                     </nav>
-
+                    <?php if (isLoggedIn()): ?>
+                        <div class="topbar-right">
+                            <button type="button" class="topbar-profile" aria-label="Edit profile" title="Edit profile" aria-haspopup="dialog" aria-expanded="false" aria-controls="profile-edit-popover" popovertarget="profile-edit-popover" data-profile-popover-anchor="topbar">
+                                <?php echo userAvatarMarkup($current_name, $_SESSION['avatar'] ?? ''); ?>
+                            </button>
+                        </div>
+                    <?php endif; ?>
                 </header>
             <?php endif; ?>
 
             <main class="container stack<?php echo isset($main_class) ? ' ' . e($main_class) : ''; ?>"<?php echo $is_auth_page ? ' id="auth-main"' : ''; ?>>
+                <?php if (isLoggedIn()): ?>
+                    <div class="profile-edit-popover" id="profile-edit-popover" popover="auto" role="dialog" aria-labelledby="profile-edit-name">
+                        <div class="profile-edit-popover-head">
+                            <div class="profile-edit-account">
+                                <?php echo userAvatarMarkup($current_name, $_SESSION['avatar'] ?? '', 'avatar profile-edit-popover-avatar'); ?>
+                                <div class="profile-edit-account-copy">
+                                    <h2 id="profile-edit-name"><?php echo e($current_name); ?></h2>
+                                    <p><?php echo e($current_email); ?></p>
+                                </div>
+                            </div>
+                            <button type="button" class="profile-edit-popover-close" aria-label="Close edit profile" data-profile-popover-close>&times;</button>
+                        </div>
+                        <iframe data-dialog-frame data-src="<?php echo BASE_URL; ?>/pages/profile.php?modal=1" title="Edit profile form"></iframe>
+                    </div>
+                <?php endif; ?>

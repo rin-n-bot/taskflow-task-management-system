@@ -14,6 +14,8 @@ if ($id === false) {
     exit;
 }
 
+$is_modal_request = sanitize($_GET['modal'] ?? $_POST['modal'] ?? '') === '1';
+
 $errors = [];
 $projects = [];
 $members = [];
@@ -160,15 +162,30 @@ try {
 $statuses = taskStatuses();
 $priorities = taskPriorities();
 $page_title = 'Edit task';
-require_once BASE_PATH . '/includes/header.php';
+if ($is_modal_request):
 ?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Edit task | Task Flow</title>
+    <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/style.css?v=<?php echo filemtime(BASE_PATH . '/assets/css/style.css'); ?>">
+</head>
+<body class="theme-light task-create-modal-page">
+    <main class="task-create-embedded">
+<?php else: ?>
+    <?php require_once BASE_PATH . '/includes/header.php'; ?>
+<?php endif; ?>
 
+<?php if (!$is_modal_request): ?>
 <div class="page-head">
     <div>
         <h1>Edit task</h1>
         <p>Update task details and its assigned member.</p>
     </div>
 </div>
+<?php endif; ?>
 
 <?php if (isset($errors['general'])): ?>
     <div class="alert-error"><?php echo e($errors['general']); ?></div>
@@ -177,8 +194,9 @@ require_once BASE_PATH . '/includes/header.php';
 <section class="panel">
     <div class="panel-head"><h2>Task details</h2></div>
     <div class="panel-body">
-<form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $id; ?>">
+<form method="post" action="<?php echo BASE_URL; ?>/pages/tasks/edit.php?id=<?php echo (int) $id; ?><?php echo $is_modal_request ? '&amp;modal=1' : ''; ?>">
     <?php echo csrfField(); ?>
+    <?php if ($is_modal_request): ?><input type="hidden" name="modal" value="1"><?php endif; ?>
 
     <div class="field<?php echo isset($errors['project_id']) ? ' has-error' : ''; ?>">
         <label for="project_id">Project</label>
@@ -233,11 +251,19 @@ require_once BASE_PATH . '/includes/header.php';
     </div>
 
     <div class="page-actions">
-        <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">Cancel</a>
+        <?php if (!$is_modal_request): ?>
+            <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php">Cancel</a>
+        <?php endif; ?>
         <button type="submit" class="btn btn-primary">Save changes</button>
     </div>
 </form>
     </div>
 </section>
 
-<?php require_once BASE_PATH . '/includes/layout_end.php'; ?>
+<?php if ($is_modal_request): ?>
+    </main>
+</body>
+</html>
+<?php else: ?>
+    <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>
+<?php endif; ?>

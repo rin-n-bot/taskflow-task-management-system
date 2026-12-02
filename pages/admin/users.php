@@ -20,6 +20,7 @@ $create_role = 'member';
 $role_filter = sanitize($_GET['role'] ?? 'all');
 $role_filters = array_merge(['all'], array_keys($roles));
 $search_query = sanitize($_GET['q'] ?? '');
+$user_counts = array_fill_keys($role_filters, 0);
 
 if (!in_array($role_filter, $role_filters, true)) {
     $role_filter = 'all';
@@ -189,6 +190,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 try {
+    $count_sql = 'SELECT role, COUNT(*) AS user_count FROM users';
+    $count_params = [];
+
+    if ($search_query !== '') {
+        $count_sql .= ' WHERE (name LIKE ? OR email LIKE ?)';
+        $search_pattern = '%' . $search_query . '%';
+        $count_params[] = $search_pattern;
+        $count_params[] = $search_pattern;
+    }
+
+    $count_sql .= ' GROUP BY role';
+    $count_stmt = $pdo->prepare($count_sql);
+    $count_stmt->execute($count_params);
+
+    foreach ($count_stmt->fetchAll() as $role_count) {
+        $role_key = $role_count['role'];
+        $role_value = (int) $role_count['user_count'];
+        $user_counts[$role_key] = $role_value;
+        $user_counts['all'] += $role_value;
+    }
+
     $sql = 'SELECT id, name, email, role, avatar, created_at,
                    EXISTS (SELECT 1 FROM project_members pm WHERE pm.user_id = users.id) AS is_project_member
             FROM users';
@@ -237,14 +259,14 @@ $code = sanitize($_GET['msg'] ?? '');
 $notice = $notices[$code] ?? '';
 $problem = $problems[$code] ?? '';
 
-$page_title = 'Users';
+$page_title = 'Manage Users';
 $main_class = 'users-page';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
 <div class="page-head">
     <div>
-        <h1>Users</h1>
+        <h1>Manage Users</h1>
     </div>
     <?php if ($db_error === ''): ?>
         <div class="page-actions">
@@ -330,13 +352,16 @@ require_once BASE_PATH . '/includes/header.php';
                 <?php endif; ?>
             </form>
 
-            <nav class="user-role-tabs" aria-label="Filter users by role">
+            <nav class="user-role-tabs dashboard-member-task-tabs" aria-label="Filter users by role">
                 <?php foreach (['all' => 'All'] + $roles as $filter_value => $filter_label): ?>
                     <?php $filter_url = BASE_URL . '/pages/admin/users.php?' . http_build_query(array_filter([
                         'role' => $filter_value === 'all' ? null : $filter_value,
                         'q' => $search_query !== '' ? $search_query : null,
                     ])); ?>
-                    <a class="user-role-tab<?php echo $role_filter === $filter_value ? ' is-active' : ''; ?>" href="<?php echo e($filter_url); ?>"<?php echo $role_filter === $filter_value ? ' aria-current="page"' : ''; ?>><?php echo e($filter_label); ?></a>
+                    <a class="dashboard-member-task-tab<?php echo $role_filter === $filter_value ? ' is-active' : ''; ?>" href="<?php echo e($filter_url); ?>"<?php echo $role_filter === $filter_value ? ' aria-current="page"' : ''; ?>>
+                        <?php echo e($filter_label); ?>
+                        <span class="dashboard-member-task-count"><?php echo $user_counts[$filter_value]; ?></span>
+                    </a>
                 <?php endforeach; ?>
             </nav>
         </div>
@@ -348,6 +373,7 @@ require_once BASE_PATH . '/includes/header.php';
     <div class="task-list-table user-list-table" role="table" aria-label="Users">
         <div class="task-list-columns" role="row">
             <span role="columnheader">Name</span>
+            <span role="columnheader">ID</span>
             <span role="columnheader">Email</span>
             <span role="columnheader">Created</span>
             <span role="columnheader">Role</span>
@@ -372,6 +398,9 @@ require_once BASE_PATH . '/includes/header.php';
                                 </svg>
                             <?php endif; ?>
                         </span>
+                    </div>
+                    <div class="task-list-cell" role="cell">
+                        <span class="user-row-id"><?php echo (int) $user['id']; ?></span>
                     </div>
                     <div class="task-list-cell" role="cell">
                         <span class="user-email-text" title="<?php echo e($user['email']); ?>"><?php echo e($user['email']); ?></span>

@@ -480,7 +480,6 @@ require_once BASE_PATH . '/includes/header.php';
                         <?php echo e($stat_tile['label']); ?>
                     </span>
                     <span class="tile-value"><?php echo (int) $stat_tile['value']; ?></span>
-                    <span class="tile-subtext"><?php echo e($stat_tile['subtext']); ?></span>
                 </article>
             <?php endforeach; ?>
         </div>
@@ -498,7 +497,7 @@ require_once BASE_PATH . '/includes/header.php';
                                 href="<?php echo BASE_URL; ?>/pages/dashboard.php?task_view=<?php echo e($tab_key); ?>"
                                 <?php echo $dashboard_task_tab === $tab_key ? 'aria-current="page"' : ''; ?>>
                                 <?php echo e($tab_label); ?>
-                                <span class="dashboard-member-task-count<?php echo $tab_key === 'overdue' ? ' is-overdue' : ''; ?>">
+                                <span class="dashboard-member-task-count">
                                     <?php echo (int) $dashboard_task_counts[$tab_key]; ?>
                                 </span>
                             </a>
@@ -514,6 +513,14 @@ require_once BASE_PATH . '/includes/header.php';
                 </div>
             </div>
             <div class="panel-body dashboard-member-task-list">
+                <div class="dashboard-member-task-columns" role="row">
+                    <span role="columnheader">Status</span>
+                    <span role="columnheader">ID</span>
+                    <span role="columnheader">Task</span>
+                    <span role="columnheader">Project</span>
+                    <span role="columnheader">Priority</span>
+                    <span role="columnheader">Due</span>
+                </div>
                 <?php if (empty($dashboard_tasks)): ?>
                     <p class="empty">No tasks in this view.</p>
                 <?php else: ?>
@@ -529,13 +536,15 @@ require_once BASE_PATH . '/includes/header.php';
                             <span class="task-status-mark task-status-mark-<?php echo e(str_replace('_', '-', $task['status'])); ?>" aria-hidden="true"></span>
                             <span class="task-row-id">#<?php echo (int) $task['id']; ?></span>
                             <span class="dashboard-member-task-title<?php echo $task['status'] === 'done' ? ' is-completed' : ''; ?>">
-                                <?php echo e($task['title']); ?>
+                                <span class="dashboard-member-task-title-text"><?php echo e($task['title']); ?></span>
                             </span>
                             <span class="dashboard-member-task-project">
-                                <span class="task-project-dot <?php echo e($task['color_class']); ?>" aria-hidden="true"></span>
+                                <span class="nav-project-icon <?php echo e($task['color_class']); ?>" aria-hidden="true">
+                                    <?php echo $nav_icons['folder']; ?>
+                                </span>
                                 <span><?php echo e($task['project_title']); ?></span>
                             </span>
-                            <span class="task-priority-mark task-priority-mark-<?php echo e($task['priority']); ?>"
+                            <span class="task-priority-mark dashboard-member-task-priority task-priority-mark-<?php echo e($task['priority']); ?>"
                                 role="img" aria-label="<?php echo e($priorities[$task['priority']] . ' priority'); ?>"><i></i><i></i><i></i></span>
                             <span class="dashboard-member-task-date<?php echo (int) $task['is_overdue'] === 1 ? ' is-overdue' : ''; ?>"
                                 role="img" aria-label="Due date <?php echo e($task['due_date_accessible_label']); ?>">
@@ -568,7 +577,7 @@ require_once BASE_PATH . '/includes/header.php';
                             <span role="columnheader">Status</span>
                             <span role="columnheader">Progress</span>
                             <span role="columnheader">Due</span>
-                            <span role="columnheader">Team</span>
+                            <span role="columnheader">Members</span>
                         </div>
                         <?php foreach ($progress_projects as $project): ?>
                             <?php $progress_percent = $project['progress_percent'] ?? 0; ?>

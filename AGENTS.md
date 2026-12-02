@@ -145,7 +145,8 @@ Admin override audit log.
 - Keep pages scannable: put the page title and one-line context first, then
   relevant actions, notices, and data. Favor compact tables, clear task rows,
   restrained metrics, and status tints over large decorative dashboard cards.
-- The sidebar groups links by Workspace, Projects, and Account. Project
+- The sidebar groups links by Workspace and Projects, with Account shown for
+  admins only. Profile editing opens from the clickable avatar. Project
   shortcuts are limited to records the signed-in role may access and open each
   project's Tasks tab. On small screens the sidebar moves above the content
   and navigation wraps cleanly.
@@ -154,9 +155,10 @@ Admin override audit log.
 - Use shared classes in `assets/css/style.css`, including `container`, `row`, `stack`,
   `layout`, `sidebar`, `content`, `brand`, `brand-mark`, `nav`, `nav-label`,
   `nav-item`, `nav-icon`, `nav-badge`, `nav-project-item`, `nav-project-icon`,
-  `sidebar-user`, `avatar`,
+  `sidebar-user`, `sidebar-user-meta`, `sidebar-user-name`, `sidebar-user-role`, `sidebar-logout`, `sidebar-avatar-trigger`, `avatar`,
   `avatar-lg`, `topbar`, `topbar-profile`, `breadcrumb`, `role-chip`, `role-chip-*`,
-  `page-head`, `page-actions`, `profile-page`, `toolbar`, `tiles`, `tile`, `tile-*`, `tile-subtext`,
+  `page-head`, `page-actions`, `auth-brand`, `auth-form-content`, `auth-app-preview`, `auth-app-preview-person`, `auth-illustration-frame`, `auth-illustration`, `profile-edit-modal-page`, `profile-edit-popover`, `profile-edit-popover-head`, `profile-edit-popover-avatar`, `profile-edit-account`, `profile-edit-account-copy`, `profile-edit-popover-close`, `profile-edit-form-shell`, `profile-edit-form`, `profile-avatar-dropzone`, `profile-edit-form-actions`,
+  `toolbar`, `tiles`, `tile`, `tile-*`, `tile-subtext`,
   `panel`, `panel-head`, `panel-body`, `review-line`, `stat-row`, `stat`,
   `detail-grid`, `detail-col`, `detail-list`, `muted-text`, `card-grid`,
   `project-card-open`, `project-card-title-row`, `project-card-status`, `project-card-progress`, `project-card-progress-label`, `project-card-icon`, `project-color-*`, `project-title-icon`, `project-list-page`, `project-status-dropdown`, `project-status-trigger`, `project-status-menu`, `project-status-option`, `project-page`, `project-tabs`, `project-tab`, `project-about-layout`,
@@ -188,8 +190,15 @@ Admin override audit log.
   `task-group`, `task-group-heading`, `task-group-count`, `task-title-link`,
   `task-detail-layout`, `task-context-panel`, `task-context-list`,
   `task-context-row`, `task-context-title`, `task-overdue-notice`, `task-comment-form`,
-  `task-attachment-upload-form`, `task-attachment-upload-button`, `task-attachment-file-input`,
-  `task-attachment-remove-form`, `task-attachment-remove`, `task-submission-draft-label`,
+  `task-attachment-upload-form`, `task-attachment-file-input`,
+  `task-attachment-remove-form`, `task-attachment-remove`, `task-attachment-card`,
+  `task-attachment-preview`, `task-attachment-sheet`, `task-attachment-line`,
+  `task-attachment-line-long`, `task-attachment-line-short`, `task-attachment-type`,
+  `task-attachment-type-pdf`, `task-attachment-type-image`, `task-attachment-type-document`,
+  `task-attachment-type-spreadsheet`, `task-attachment-type-presentation`,
+  `task-attachment-type-text`, `task-attachment-type-default`,
+  `task-attachment-copy`, `task-attachment-name`, `task-attachment-details`,
+  `task-submission-draft-label`, `task-attachment-entry`,
   `dashboard-panel`, `dashboard-panel-head`, `dashboard-panel-heading`,
   `dashboard-panel-attention`, `dashboard-panel-registrations`,
   `dashboard-panel-reviews`, `dashboard-panel-workload`, `dashboard-panel-next`,
@@ -248,7 +257,7 @@ Admin override audit log.
   `task-properties-panel`, `users-page`, `user-list-toolbar`, `user-search-form`,
   `user-search-control`, `user-role-tabs`, `user-role-tab`, `user-role-notice`,
   `user-role-dropdown`, `user-role-dropdown-portal`,
-  `user-list-table`, `user-list-row`, `user-name-text`, `user-email-text`,
+  `user-list-table`, `user-list-row`, `user-row-id`, `user-name-text`, `user-email-text`,
   `user-role-control`, `user-role-admin-crown`,
   `user-role-select`, `user-role-save-actions`,
   `user-role-save-form`,
