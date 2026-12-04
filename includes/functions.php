@@ -408,11 +408,6 @@ function savePosition($pdo, $project_id, $position_id, $data)
 {
     $errors = [];
     $title = sanitize($data['title'] ?? '');
-    $level = filter_var(
-        sanitize($data['level'] ?? ''),
-        FILTER_VALIDATE_INT,
-        ['options' => ['min_range' => 1, 'max_range' => 9]]
-    );
     $position_id = (int) $position_id;
     $project_id = (int) $project_id;
 
@@ -420,10 +415,6 @@ function savePosition($pdo, $project_id, $position_id, $data)
         $errors['title'] = 'Title is required.';
     } elseif (mb_strlen($title) > 100) {
         $errors['title'] = 'Title must be 100 characters or fewer.';
-    }
-
-    if ($level === false) {
-        $errors['level'] = 'Level must be a whole number from 1 to 9.';
     }
 
     // A rename may only touch a position that belongs to this project.
@@ -451,21 +442,20 @@ function savePosition($pdo, $project_id, $position_id, $data)
     if (empty($errors)) {
         if ($position_id > 0) {
             $stmt = $pdo->prepare(
-                'UPDATE positions SET title = ?, level = ? WHERE id = ? AND project_id = ?'
+                'UPDATE positions SET title = ? WHERE id = ? AND project_id = ?'
             );
-            $stmt->execute([$title, (int) $level, $position_id, $project_id]);
+            $stmt->execute([$title, $position_id, $project_id]);
         } else {
             $stmt = $pdo->prepare(
-                'INSERT INTO positions (project_id, title, level) VALUES (?, ?, ?)'
+                'INSERT INTO positions (project_id, title) VALUES (?, ?)'
             );
-            $stmt->execute([$project_id, $title, (int) $level]);
+            $stmt->execute([$project_id, $title]);
         }
     }
 
     return [
         'errors' => $errors,
         'title' => $title,
-        'level' => $level === false ? 0 : (int) $level,
     ];
 }
 

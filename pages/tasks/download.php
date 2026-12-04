@@ -66,7 +66,7 @@ $stored_name = basename((string) $file['stored_name']);
 $path = BASE_PATH . '/uploads/submissions/' . $stored_name;
 
 if ($stored_name === '' || !is_file($path)) {
-    header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=notfound');
+    header('Location: ' . BASE_URL . '/pages/tasks/index.php?msg=download_failed');
     exit;
 }
 

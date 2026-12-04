@@ -9,7 +9,20 @@ $user_id = (int) $_SESSION['user_id'];
 $role = $_SESSION['role'] ?? '';
 $is_admin = $role === 'admin';
 $is_manager = $role === 'manager';
+
 $user_name = $_SESSION['name'] ?? 'there';
+$first_name = explode(' ', trim($user_name))[0];
+
+// Determine the time of day for the greeting
+$hour = (int) date('H');
+if ($hour < 12) {
+    $greeting = 'Good morning';
+} elseif ($hour < 18) {
+    $greeting = 'Good afternoon';
+} else {
+    $greeting = 'Good evening';
+}
+
 $dashboard_error = '';
 $statuses = taskStatuses();
 $priorities = taskPriorities();
@@ -137,7 +150,7 @@ try {
              " . $dashboard_task_scope_sql . "
                AND " . $dashboard_task_filters[$dashboard_task_tab] . "
              ORDER BY " . $dashboard_task_orders[$dashboard_task_tab] . "
-             LIMIT 5"
+             LIMIT 8"
         );
         $dashboard_tasks_stmt->execute($dashboard_task_scope_params);
         $dashboard_tasks = $dashboard_tasks_stmt->fetchAll();
@@ -160,7 +173,7 @@ try {
                     (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done') AS done_count
              FROM projects p
              ORDER BY p.created_at DESC, p.id DESC
-             LIMIT 5"
+             LIMIT 8"
         );
         $progress_projects = $progress_stmt->fetchAll();
 
@@ -241,6 +254,112 @@ try {
         $deadline_stmt->execute([$user_id, $user_id, $week_end]);
         $deadline_items = $deadline_stmt->fetchAll();
     }
+
+    // Recent activity: actions performed by the current user, scoped to their role.
+    // Admin: across all projects. Manager: in projects they manage. Member: on their own assigned tasks.
+    $recent_activities = [];
+    $activity_limit = 6;
+
+    if ($is_admin) {
+        $activity_sql = "
+            (
+                SELECT 'task_created' AS type, t.id AS ref_id, t.title AS item_title, p.title AS project_title, t.created_at AS activity_time
+                FROM tasks t
+                JOIN projects p ON p.id = t.project_id
+                WHERE t.created_by = ?
+            )
+            UNION ALL
+            (
+                SELECT 'submission_created' AS type, s.id AS ref_id, t.title AS item_title, p.title AS project_title, s.submitted_at AS activity_time
+                FROM submissions s
+                JOIN tasks t ON t.id = s.task_id
+                JOIN projects p ON p.id = t.project_id
+                WHERE s.user_id = ?
+            )
+            UNION ALL
+            (
+                SELECT 'comment_created' AS type, c.id AS ref_id, t.title AS item_title, p.title AS project_title, c.created_at AS activity_time
+                FROM comments c
+                JOIN tasks t ON t.id = c.task_id
+                JOIN projects p ON p.id = t.project_id
+                WHERE c.user_id = ?
+            )
+            ORDER BY activity_time DESC
+            LIMIT ?
+        ";
+        $activity_stmt = $pdo->prepare($activity_sql);
+        $activity_stmt->execute([$user_id, $user_id, $user_id, $activity_limit]);
+    } elseif ($is_manager) {
+        $activity_sql = "
+            (
+                SELECT 'task_created' AS type, t.id AS ref_id, t.title AS item_title, p.title AS project_title, t.created_at AS activity_time
+                FROM tasks t
+                JOIN projects p ON p.id = t.project_id
+                WHERE t.created_by = ?
+                  AND t.project_id IN (
+                    SELECT project_id FROM project_members WHERE user_id = ? AND project_role = 'manager'
+                  )
+            )
+            UNION ALL
+            (
+                SELECT 'submission_created' AS type, s.id AS ref_id, t.title AS item_title, p.title AS project_title, s.submitted_at AS activity_time
+                FROM submissions s
+                JOIN tasks t ON t.id = s.task_id
+                JOIN projects p ON p.id = t.project_id
+                WHERE s.user_id = ?
+                  AND t.project_id IN (
+                    SELECT project_id FROM project_members WHERE user_id = ? AND project_role = 'manager'
+                  )
+            )
+            UNION ALL
+            (
+                SELECT 'comment_created' AS type, c.id AS ref_id, t.title AS item_title, p.title AS project_title, c.created_at AS activity_time
+                FROM comments c
+                JOIN tasks t ON t.id = c.task_id
+                JOIN projects p ON p.id = t.project_id
+                WHERE c.user_id = ?
+                  AND t.project_id IN (
+                    SELECT project_id FROM project_members WHERE user_id = ? AND project_role = 'manager'
+                  )
+            )
+            ORDER BY activity_time DESC
+            LIMIT ?
+        ";
+        $activity_stmt = $pdo->prepare($activity_sql);
+        $activity_stmt->execute([$user_id, $user_id, $user_id, $user_id, $user_id, $user_id, $activity_limit]);
+    } else {
+        // Members do not create tasks; they only submit work and comment on their assigned tasks.
+        $activity_sql = "
+            (
+                SELECT 'submission_created' AS type, s.id AS ref_id, t.title AS item_title, p.title AS project_title, s.submitted_at AS activity_time
+                FROM submissions s
+                JOIN tasks t ON t.id = s.task_id
+                JOIN projects p ON p.id = t.project_id
+                WHERE s.user_id = ?
+                  AND t.assigned_to = ?
+                  AND t.project_id IN (
+                    SELECT project_id FROM project_members WHERE user_id = ? AND project_role = 'member'
+                  )
+            )
+            UNION ALL
+            (
+                SELECT 'comment_created' AS type, c.id AS ref_id, t.title AS item_title, p.title AS project_title, c.created_at AS activity_time
+                FROM comments c
+                JOIN tasks t ON t.id = c.task_id
+                JOIN projects p ON p.id = t.project_id
+                WHERE c.user_id = ?
+                  AND t.assigned_to = ?
+                  AND t.project_id IN (
+                    SELECT project_id FROM project_members WHERE user_id = ? AND project_role = 'member'
+                  )
+            )
+            ORDER BY activity_time DESC
+            LIMIT ?
+        ";
+        $activity_stmt = $pdo->prepare($activity_sql);
+        $activity_stmt->execute([$user_id, $user_id, $user_id, $user_id, $user_id, $user_id, $activity_limit]);
+    }
+    $recent_activities = $activity_stmt->fetchAll();
 } catch (PDOException $e) {
     logError($e->getMessage());
     $dashboard_error = 'Something went wrong. Please try again.';
@@ -430,15 +549,14 @@ $messages = [
 
 $notice = $messages[sanitize($_GET['msg'] ?? '')] ?? '';
 
-$page_title = 'Dashboard';
+$page_title = $greeting . ', ' . $first_name;
 $main_class = 'dashboard-page';
 require_once BASE_PATH . '/includes/header.php';
 ?>
 
 <div class="page-head">
     <div>
-        <h1>Dashboard</h1>
-        <p>Welcome back, <?php echo e($user_name); ?>. Here is where your work stands.</p>
+        <h1><?php echo e($greeting . ', ' . $first_name); ?></h1>
     </div>
     <?php if ($is_admin || $is_manager): ?>
     <div class="page-actions">
@@ -514,10 +632,10 @@ require_once BASE_PATH . '/includes/header.php';
             </div>
             <div class="panel-body dashboard-member-task-list">
                 <div class="dashboard-member-task-columns" role="row">
+                    <span role="columnheader">Project</span>
                     <span role="columnheader">Status</span>
                     <span role="columnheader">ID</span>
                     <span role="columnheader">Task</span>
-                    <span role="columnheader">Project</span>
                     <span role="columnheader">Priority</span>
                     <span role="columnheader">Due</span>
                 </div>
@@ -533,19 +651,31 @@ require_once BASE_PATH . '/includes/header.php';
                                 data-action-dialog="task-view-dialog"
                                 data-dialog-src="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>&amp;modal=1"
                             <?php endif; ?>>
-                            <span class="task-status-mark task-status-mark-<?php echo e(str_replace('_', '-', $task['status'])); ?>" aria-hidden="true"></span>
-                            <span class="task-row-id">#<?php echo (int) $task['id']; ?></span>
-                            <span class="dashboard-member-task-title<?php echo $task['status'] === 'done' ? ' is-completed' : ''; ?>">
-                                <span class="dashboard-member-task-title-text"><?php echo e($task['title']); ?></span>
-                            </span>
+                            
+                            <!-- 1. Project is now first -->
                             <span class="dashboard-member-task-project">
                                 <span class="nav-project-icon <?php echo e($task['color_class']); ?>" aria-hidden="true">
                                     <?php echo $nav_icons['folder']; ?>
                                 </span>
                                 <span><?php echo e($task['project_title']); ?></span>
                             </span>
+                            
+                            <!-- 2. Status is second -->
+                            <span class="task-status-mark task-status-mark-<?php echo e(str_replace('_', '-', $task['status'])); ?>" aria-hidden="true"></span>
+                            
+                            <!-- 3. ID is third -->
+                            <span class="task-row-id">#<?php echo (int) $task['id']; ?></span>
+                            
+                            <!-- 4. Task is fourth -->
+                            <span class="dashboard-member-task-title<?php echo $task['status'] === 'done' ? ' is-completed' : ''; ?>">
+                                <span class="dashboard-member-task-title-text"><?php echo e($task['title']); ?></span>
+                            </span>
+                            
+                            <!-- 5. Priority is fifth -->
                             <span class="task-priority-mark dashboard-member-task-priority task-priority-mark-<?php echo e($task['priority']); ?>"
                                 role="img" aria-label="<?php echo e($priorities[$task['priority']] . ' priority'); ?>"><i></i><i></i><i></i></span>
+                                
+                            <!-- 6. Due date is sixth -->
                             <span class="dashboard-member-task-date<?php echo (int) $task['is_overdue'] === 1 ? ' is-overdue' : ''; ?>"
                                 role="img" aria-label="Due date <?php echo e($task['due_date_accessible_label']); ?>">
                                 <?php echo e($task['due_date_label']); ?>
@@ -669,6 +799,43 @@ require_once BASE_PATH . '/includes/header.php';
                 <?php endforeach; ?>
                 <?php if (!$has_deadlines): ?>
                     <p class="dashboard-deadline-empty">No upcoming deadlines.</p>
+                <?php endif; ?>
+            </div>
+        </section>
+
+        <section class="panel dashboard-activity" aria-labelledby="dashboard-activity-heading">
+            <div class="panel-head">
+                <h2 id="dashboard-activity-heading">Recent activity</h2>
+            </div>
+            <div class="panel-body dashboard-activity-list">
+                <?php if (!empty($recent_activities)): ?>
+                    <?php foreach ($recent_activities as $activity): ?>
+                        <?php
+                        $activity_time = formatRelativeTime($activity['activity_time']);
+                        $item_title = e($activity['item_title']);
+                        $project_title = e($activity['project_title']);
+                        $task_url = BASE_URL . '/pages/tasks/view.php?id=' . (int) $activity['ref_id'];
+                        ?>
+                        <a class="dashboard-activity-row" href="<?php echo $task_url; ?>">
+                            <span class="dashboard-activity-avatar">
+                                <?php echo userAvatarMarkup($user_name, $_SESSION['avatar'] ?? '', 'avatar dashboard-activity-avatar', $user_name); ?>
+                            </span>
+                            <div class="dashboard-activity-copy">
+                                <?php if ($activity['type'] === 'task_created'): ?>
+                                    <span class="dashboard-activity-action">You created <strong><?php echo $item_title; ?></strong> in <strong><?php echo $project_title; ?></strong></span>
+                                <?php elseif ($activity['type'] === 'submission_created'): ?>
+                                    <span class="dashboard-activity-action">You added a file to <strong><?php echo $item_title; ?></strong></span>
+                                    <p class="dashboard-activity-detail"><?php echo $project_title; ?></p>
+                                <?php else: ?>
+                                    <span class="dashboard-activity-action">You commented on <strong><?php echo $item_title; ?></strong></span>
+                                    <p class="dashboard-activity-detail"><?php echo $project_title; ?></p>
+                                <?php endif; ?>
+                            </div>
+                            <span class="dashboard-activity-time"><?php echo $activity_time; ?></span>
+                        </a>
+                    <?php endforeach; ?>
+                <?php else: ?>
+                    <p class="dashboard-activity-empty">No recent activity.</p>
                 <?php endif; ?>
             </div>
         </section>

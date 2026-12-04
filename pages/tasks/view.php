@@ -492,7 +492,7 @@ if ($is_modal_request):
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/style.css?v=<?php echo filemtime(BASE_PATH . '/assets/css/style.css'); ?>">
     <script src="<?php echo BASE_URL; ?>/assets/js/action-dialog.js?v=<?php echo filemtime(BASE_PATH . '/assets/js/action-dialog.js'); ?>" defer></script>
 </head>
-<body class="theme-light task-view-modal-page">
+<body class="<?php echo (isset($_COOKIE['theme']) && $_COOKIE['theme'] === 'dark') ? 'theme-dark' : 'theme-light'; ?> task-view-modal-page">
     <main class="task-view-embedded"
         data-task-project="<?php echo e($task['project_title']); ?>"
         data-task-id="<?php echo (int) $task['id']; ?>"

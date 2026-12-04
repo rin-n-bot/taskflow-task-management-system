@@ -210,6 +210,9 @@ require_once BASE_PATH . '/includes/header.php';
     <a class="project-tab" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
         Team
     </a>
+    <a class="project-tab" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>&amp;tab=positions">
+        Positions
+    </a>
     <?php if ($tab === 'tasks' && $db_error === ''): ?>
         <div class="page-actions">
             <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo $project_id; ?>">Open task list</a>
@@ -282,12 +285,18 @@ require_once BASE_PATH . '/includes/header.php';
         <section class="panel project-about-panel" aria-labelledby="project-about-title">
             <div class="panel-head">
                 <h2 id="project-about-title">About</h2>
-                <?php if ($access === 'admin'): ?>
-                    <a class="btn" href="<?php echo BASE_URL; ?>/pages/projects/edit.php?id=<?php echo $project_id; ?>" aria-label="Edit project" title="Edit project">
+                                <?php if ($access === 'admin'): ?>
+                    <button type="button" class="btn" 
+                        aria-haspopup="dialog" 
+                        aria-controls="edit-project-dialog" 
+                        data-action-dialog="edit-project-dialog" 
+                        data-dialog-src="<?php echo BASE_URL; ?>/pages/projects/edit.php?id=<?php echo $project_id; ?>&amp;modal=1" 
+                        aria-label="Edit project" 
+                        title="Edit project">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="m15 5 4 4M4 20l4.5-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.5 16 4 20Z"></path>
                         </svg>
-                    </a>
+                    </button>
                 <?php endif; ?>
             </div>
             <div class="panel-body">

@@ -40,7 +40,7 @@ New registrations always get global role `member`. The admin account is seeded i
 
 ## 2. Database
 
-Database: `taskflow`. `database/taskflow.sql` creates the tables and seeds only the admin account. Do not include pre-made user, project, task, comment, submission, or position records. Create demo records through the website, then include those manually entered records in the final database export for the professor.
+Database: `taskflow`. `database/taskflow.sql` creates the tables and seeds a small, relational demo dataset for local review and presentation. The seed includes the admin, one manager, two members, projects, project positions and memberships, tasks in each workflow status, comments, and submitted work. Every seeded account uses the documented local demo password. Re-importing the file resets the database and restores this same dataset. Do not use the shared demo credentials outside a local development environment.
 
 **users**: id (PK), name VARCHAR(100), email VARCHAR(150) UNIQUE, password_hash VARCHAR(255), role ENUM('admin','manager','member') default 'member', avatar VARCHAR(255) NULL, failed_logins TINYINT UNSIGNED default 0, locked_until DATETIME NULL, created_at TIMESTAMP.
 
@@ -88,7 +88,7 @@ JOIN projects p ON t.project_id = p.id
 JOIN users u ON t.assigned_to = u.id
 ```
 
-The single admin seed uses a real `password_hash()` value. Plain password goes in README only. Importing this SQL file drops and recreates the tables, so only import it when setting up a clean database; re-importing deletes existing website data and leaves uploaded files orphaned in `uploads/`.
+Seed account passwords use real `password_hash()` values. Document the shared demo password in README, not in SQL comments or application output. Importing this SQL file drops and recreates all tables, then inserts the demo dataset, so only import it when intentionally resetting the database; re-importing deletes existing website data and leaves uploaded files orphaned in `uploads/`.
 
 ---
 
@@ -114,7 +114,7 @@ taskflow/
 └── test-log.md
 ```
 
-README contents: project name, team members, XAMPP setup + SQL import steps, default admin login, feature list, and instructions to create demo records through the website. Warn that importing the SQL file resets the database.
+README contents: project name, team members, XAMPP setup + SQL import steps, login credentials for each seeded demo role, feature list, and a warning that importing the SQL file resets the database and restores the sample dataset.
 
 ---
 
@@ -264,7 +264,7 @@ Aligned to the professor's weekly milestones (`final_project_guide.md` §5). Aut
 |---|---|---|---|
 | 1 | Proposal | Title, problem, users/roles, features, table list | 2 |
 | 2 | Scaffold | Folders, `config/database.php` (PDO), `includes/functions.php` and `includes/auth.php`, shared includes, `style.css`, `index.php`, placeholders, `.htaccess` files, empty log | 3 |
-| 3 | Database | `taskflow.sql` with the 9-table schema, Admin override audit log, and admin seed; create demo records through the website | 6–9 |
+| 3 | Database | `taskflow.sql` with the 9-table schema, Admin override audit log, admin seed, and relational demo dataset | 6–9 |
 | 4 | Auth | register, login (lockout), logout, remember-username cookie, CSRF helpers, session settings | 10 (guide: 15) |
 | 5 | Projects + team | full CRUD + search + confirm delete, manager and members (transaction), project-scoped positions on `team.php`, access function | 10–11 |
 | 6 | Tasks list + view | JOIN, role-scoped filters, ownership and project access checks, Start action | 11 |
@@ -274,7 +274,7 @@ Aligned to the professor's weekly milestones (`final_project_guide.md` §5). Aut
 | 10 | Users | list, change role, delete + SQLSTATE 23000 catch | 15–16 |
 | 11 | Profile | name + avatar upload | 17 |
 | 12 | Dashboard | role-aware counts, awaiting review, overdue summary | 14 |
-| 13 | Audit + docs | walk every file against `AGENTS.md`; README + 62-case test log; export manually entered demo records; manuscript | 13, 17 |
+| 13 | Audit + docs | walk every file against `AGENTS.md`; README + 62-case test log; verify the seeded demo dataset; manuscript | 13, 17 |
 | 14 | Presentation | Demo: DB → register/login → CRUD → filters → roles → submit/review → validation → errors → code walkthrough | 18 |
 
 Functions are added when first needed: `sanitize`, `e`, `logError` at scaffold; `validateUser`, `csrfField`, `verifyCsrf` in Phase 4; `getProjectAccess`, `requireProjectAccess` in Phase 5; `validateTask` in Phase 7; `saveSubmissionFiles` in Phase 8. Full list and signatures live in `AGENTS.md`.

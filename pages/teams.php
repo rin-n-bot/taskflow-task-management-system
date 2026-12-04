@@ -139,11 +139,26 @@ require_once BASE_PATH . '/includes/header.php';
 
                 <div class="card-foot">
                     <div class="card-members">
-                        <?php foreach (array_slice($team['members'], 0, 5) as $project_member): ?>
-                            <?php echo userAvatarMarkup($project_member['name'], $project_member['avatar'], 'avatar', $project_member['name']); ?>
-                        <?php endforeach; ?>
-                        <?php if (count($team['members']) > 5): ?>
-                            <span class="muted-text">+<?php echo count($team['members']) - 5; ?></span>
+                        <?php if (empty($team['members'])): ?>
+                            <span class="muted-text">No members yet</span>
+                        <?php else: ?>
+                            <?php 
+                            // Show max 3 avatars, then a +N badge (matches admin/manager cards)
+                            $display_limit = 3; 
+                            $total_members = count($team['members']);
+                            $display_members = array_slice($team['members'], 0, $display_limit);
+                            $remaining_members = $total_members - $display_limit;
+                            ?>
+                            
+                            <?php foreach ($display_members as $project_member): ?>
+                                <?php echo userAvatarMarkup($project_member['name'], $project_member['avatar'], 'avatar', $project_member['name']); ?>
+                            <?php endforeach; ?>
+                            
+                            <?php if ($remaining_members > 0): ?>
+                                <span class="avatar card-members-overflow" title="<?php echo $remaining_members; ?> more members" aria-label="<?php echo $remaining_members; ?> more members">
+                                    +<?php echo $remaining_members; ?>
+                                </span>
+                            <?php endif; ?>
                         <?php endif; ?>
                     </div>
 

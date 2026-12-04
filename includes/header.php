@@ -57,7 +57,7 @@ if (isLoggedIn()) {
 }
 
 // Which sidebar entry stays highlighted for each page.
-$is_dashboard = $page_title === 'Dashboard';
+$is_dashboard = basename($_SERVER['SCRIPT_NAME'] ?? '') === 'dashboard.php';
 $is_tasks = in_array($page_title, ['Tasks', 'My tasks', 'New task', 'Edit task', 'Task details', 'Submit for review'], true);
 $is_assigned_projects = $page_title === 'Assigned Projects';
 $tasks_nav_label = $current_role === 'member'

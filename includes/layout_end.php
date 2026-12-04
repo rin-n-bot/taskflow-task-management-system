@@ -1,4 +1,4 @@
-                <?php
+<?php
                 $task_dialog_project_id = 0;
                 if (in_array($page_title ?? '', ['Tasks', 'My tasks'], true) && isset($project_id)) {
                     $task_dialog_project_id = (int) $project_id;

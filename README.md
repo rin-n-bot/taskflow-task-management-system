@@ -6,7 +6,11 @@ JavaScript for row-action dialogs.
 
 ## Team members
 
-- Add the team member names here before submission.
+- Ahrone Ambasan
+- Axelroy Socobos
+- AV Christian Adan
+- Philip Cabal
+- Evanz Kyle Tumbaga
 
 ## Features
 
@@ -51,23 +55,31 @@ private draft attachments. These migrations preserve existing data.
 Run `database/migrations/005_add_project_due_date.sql` if `projects.due_date`
 is missing to add optional project due dates.
 
-**Warning:** importing `database/taskflow.sql` resets the database. Any users,
-projects, tasks, comments, submissions, and uploaded file records created
-through the website will be removed.
+**Warning:** importing `database/taskflow.sql` resets the database and restores
+the bundled demo dataset. Any users, projects, tasks, comments, submissions,
+and uploaded file records created through the website will be removed. Files
+already saved under `uploads/` are not deleted by a SQL import and may become
+orphaned, so reset only when you are prepared to lose the existing database
+data.
 
-## Default admin login
+## Demo account logins
 
-- Email: `admin@taskflow.test`
-- Password: `admin123`
+| Role | Email |
+|---|---|
+| Admin | `admin@taskflow.test` |
+| Manager | `maya.manager@taskflow.test` |
+| Member | `liam.member@taskflow.test` |
+| Member | `sofia.member@taskflow.test` |
 
-This account is only a local demo seed. Change its password in the database
-before using the application outside a local demo.
+All four accounts use the password `admin123`. These shared credentials are
+for local demos only. Change the passwords before using the application outside
+a local demo.
 
 ## Demo records
 
-Create demo users, projects, positions, tasks, comments, and submissions through
-the website. Do not add demo rows to `database/taskflow.sql`; the seed file is
-intended to contain only the single admin account.
+The SQL import preloads sample users, projects, project positions and teams,
+tasks in multiple workflow states, comments, and submitted work. Re-import
+`database/taskflow.sql` to restore this demo dataset from a clean reset.
 
 ## Testing
 

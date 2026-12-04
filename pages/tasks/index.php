@@ -295,6 +295,7 @@ $problems = [
     'review_conflict' => 'This task is no longer waiting for review.',
     'approved' => 'Task approved.',
     'returned' => 'Task returned to the member.',
+    'download_failed' => 'Failed to download. The file is missing from the server.',
 ];
 
 $code = sanitize($_GET['msg'] ?? '');
@@ -528,7 +529,6 @@ require_once BASE_PATH . '/includes/header.php';
                                                     <?php echo userAvatarMarkup($member['name'], $member['avatar']); ?>
                                                     <span class="task-assignee-copy">
                                                         <span class="task-assignee-name"><?php echo e($member['name']); ?></span>
-                                                        <span class="task-assignee-position"><?php echo e($member['position_title'] ?? 'No position'); ?></span>
                                                     </span>
                                                     <svg class="task-assignee-check" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                                                         <path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>

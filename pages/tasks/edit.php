@@ -149,7 +149,7 @@ try {
              JOIN users u ON u.id = pm.user_id
              LEFT JOIN positions p ON p.id = pm.position_id AND p.project_id = pm.project_id
              WHERE pm.project_id = ? AND pm.project_role = 'member'
-             ORDER BY p.level, u.name"
+             ORDER BY u.name"
         );
         $stmt->execute([$project_id]);
         $members = $stmt->fetchAll();
@@ -172,7 +172,7 @@ if ($is_modal_request):
     <title>Edit task | Task Flow</title>
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/style.css?v=<?php echo filemtime(BASE_PATH . '/assets/css/style.css'); ?>">
 </head>
-<body class="theme-light task-create-modal-page">
+<body class="<?php echo (isset($_COOKIE['theme']) && $_COOKIE['theme'] === 'dark') ? 'theme-dark' : 'theme-light'; ?> task-create-modal-page">
     <main class="task-create-embedded">
 <?php else: ?>
     <?php require_once BASE_PATH . '/includes/header.php'; ?>

@@ -228,11 +228,22 @@ require_once BASE_PATH . '/includes/header.php';
                         <?php if (empty($project['members'])): ?>
                             <span class="muted-text">No members yet</span>
                         <?php else: ?>
-                            <?php foreach (array_slice($project['members'], 0, 5) as $project_member): ?>
+                            <?php 
+                            // Show up to 3 avatars, then a +N badge
+                            $display_limit = 3; 
+                            $total_members = count($project['members']);
+                            $display_members = array_slice($project['members'], 0, $display_limit);
+                            $remaining_members = $total_members - $display_limit;
+                            ?>
+                            
+                            <?php foreach ($display_members as $project_member): ?>
                                 <?php echo userAvatarMarkup($project_member['name'], $project_member['avatar'], 'avatar', $project_member['name']); ?>
                             <?php endforeach; ?>
-                            <?php if (count($project['members']) > 5): ?>
-                                <span class="muted-text">+<?php echo count($project['members']) - 5; ?></span>
+                            
+                            <?php if ($remaining_members > 0): ?>
+                                <span class="avatar card-members-overflow" title="<?php echo $remaining_members; ?> more members" aria-label="<?php echo $remaining_members; ?> more members">
+                                    +<?php echo $remaining_members; ?>
+                                </span>
                             <?php endif; ?>
                         <?php endif; ?>
                     </div>

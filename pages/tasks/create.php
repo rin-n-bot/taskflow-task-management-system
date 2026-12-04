@@ -157,14 +157,14 @@ try {
 
         if ($is_modal_request) {
             $position_stmt = $pdo->prepare(
-                "SELECT id, project_id, title, level
+                "SELECT id, project_id, title
                  FROM positions
                  WHERE project_id IN (
                      SELECT project_id
                      FROM project_members
                      WHERE user_id = ? AND project_role = 'manager'
                  )
-                 ORDER BY project_id, level, title"
+                 ORDER BY project_id, title"
             );
             $position_stmt->execute([$user_id]);
             $all_positions = $position_stmt->fetchAll();
@@ -177,7 +177,7 @@ try {
         } else {
             // The filter lists this project's positions only, never another project's.
             $stmt = $pdo->prepare(
-                'SELECT id, title, level FROM positions WHERE project_id = ? ORDER BY level, title'
+                'SELECT id, title FROM positions WHERE project_id = ? ORDER BY title'
             );
             $stmt->execute([$project_id]);
             $positions = $stmt->fetchAll();
@@ -203,7 +203,7 @@ try {
                        FROM project_members
                        WHERE user_id = ? AND project_role = 'manager'
                    )
-                 ORDER BY pm.project_id, p.level, u.name"
+                 ORDER BY pm.project_id, u.name"
             );
             $member_stmt->execute([$user_id]);
             $all_members = $member_stmt->fetchAll();
@@ -240,7 +240,7 @@ try {
                 $params[] = $position_filter;
             }
 
-            $sql .= ' ORDER BY p.level, u.name';
+            $sql .= ' ORDER BY u.name';
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
             $members = $stmt->fetchAll();
@@ -282,7 +282,7 @@ if ($is_modal_request):
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/style.css?v=<?php echo filemtime(BASE_PATH . '/assets/css/style.css'); ?>">
     <script src="<?php echo BASE_URL; ?>/assets/js/action-dialog.js?v=<?php echo filemtime(BASE_PATH . '/assets/js/action-dialog.js'); ?>" defer></script>
 </head>
-<body class="theme-light task-create-modal-page task-create-task-modal-page">
+<body class="<?php echo (isset($_COOKIE['theme']) && $_COOKIE['theme'] === 'dark') ? 'theme-dark' : 'theme-light'; ?> task-create-modal-page task-create-task-modal-page">
     <main class="task-create-embedded">
 <?php else: ?>
     <?php require_once BASE_PATH . '/includes/header.php'; ?>

@@ -138,7 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     if (empty($errors)) {
                         $saved_code = $position_id > 0 ? 'position_renamed' : 'position_created';
-                        header('Location: ' . BASE_URL . '/pages/projects/team.php?id=' . $project_id . '&msg=' . $saved_code);
+                        header('Location: ' . BASE_URL . '/pages/projects/team.php?id=' . $project_id . '&tab=positions&msg=' . $saved_code);
                         exit;
                     }
                 }
@@ -178,7 +178,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 try {
-    $stmt = $pdo->prepare('SELECT id, title FROM projects WHERE id = ?');
+    $stmt = $pdo->prepare('SELECT id, title, color FROM projects WHERE id = ?');
     $stmt->execute([$project_id]);
     $project = $stmt->fetch();
 
@@ -189,12 +189,12 @@ try {
 
     // Positions belong to this project only, so another project's titles never appear here.
     $stmt = $pdo->prepare(
-        'SELECT p.id, p.title, p.level, COUNT(pm.user_id) AS member_count
+        'SELECT p.id, p.title, COUNT(pm.user_id) AS member_count
          FROM positions p
          LEFT JOIN project_members pm ON pm.position_id = p.id AND pm.project_id = p.project_id
          WHERE p.project_id = ?
-         GROUP BY p.id, p.title, p.level
-         ORDER BY p.level ASC, p.title ASC'
+         GROUP BY p.id, p.title
+         ORDER BY p.title ASC'
     );
     $stmt->execute([$project_id]);
     $positions = $stmt->fetchAll();
@@ -222,6 +222,7 @@ $notices = [
 ];
 
 $notice = $notices[sanitize($_GET['msg'] ?? '')] ?? '';
+$tab = sanitize($_GET['tab'] ?? '') === 'positions' ? 'positions' : 'team';
 
 $page_title = 'Project team';
 require_once BASE_PATH . '/includes/header.php';
@@ -229,11 +230,8 @@ require_once BASE_PATH . '/includes/header.php';
 
 <div class="page-head">
     <div>
-        <h1>Team</h1>
-        <p><?php echo e($project['title'] ?? 'Project'); ?> · Members, roles, and position labels.</p>
-    </div>
-    <div class="page-actions">
-        <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo $project_id; ?>">Project tasks</a>
+        <h1><span class="dashboard-project-progress-icon project-title-icon <?php echo e(getProjectColorClass($project['color'] ?? 'blue')); ?>" aria-hidden="true"><?php echo $nav_icons['folder']; ?></span><?php echo e($project['title'] ?? 'Project'); ?></h1>
+        <p>Members, roles, and position labels.</p>
     </div>
 </div>
 
@@ -254,190 +252,261 @@ require_once BASE_PATH . '/includes/header.php';
         About
     </a>
     <a class="project-tab" href="<?php echo BASE_URL; ?>/pages/projects/view.php?id=<?php echo $project_id; ?>&amp;tab=tasks">
-        Tasks
+        Board
     </a>
-    <a class="project-tab is-active" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>" aria-current="page">
+    <a class="project-tab<?php echo $tab === 'team' ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>"<?php echo $tab === 'team' ? ' aria-current="page"' : ''; ?>>
         Team
     </a>
+    <a class="project-tab<?php echo $tab === 'positions' ? ' is-active' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>&amp;tab=positions"<?php echo $tab === 'positions' ? ' aria-current="page"' : ''; ?>>
+        Positions
+    </a>
+    <div class="page-actions">
+        <a class="btn" href="<?php echo BASE_URL; ?>/pages/tasks/index.php?project_id=<?php echo $project_id; ?>">Open task list</a>
+        <?php if ($tab === 'positions' && $can_manage_positions): ?>
+            <button type="button" class="btn btn-primary" data-action-dialog="new-position-dialog">+ Add position</button>
+        <?php endif; ?>
+    </div>
 </nav>
 
-<section class="panel" aria-labelledby="team-members-title">
-    <div class="panel-head">
-        <div>
-            <h2 id="team-members-title">Team members</h2>
-            <p><?php echo count($team_members); ?> people · Project roles define access; positions are optional labels.</p>
+<section class="task-list-main" aria-label="Project team">
+    <?php if ($tab === 'team'): ?>
+        <div class="task-list-table user-list-table team-list-table" role="table" aria-label="Project team">
+        <div class="task-list-columns user-list-columns" role="row">
+            <div class="task-list-cell" role="columnheader">Name</div>
+            <div class="task-list-cell" role="columnheader">Role</div>
+            <div class="task-list-cell" role="columnheader">Position</div>
+            <div class="task-list-cell task-list-actions-heading" role="columnheader"><span class="sr-only">Actions</span></div>
         </div>
+
+        <?php if ($db_error !== ''): ?>
+            <p class="empty"><?php echo emptyStateIconMarkup(); ?>Team members are unavailable right now.</p>
+        <?php elseif (empty($team_members)): ?>
+            <p class="empty"><?php echo emptyStateIconMarkup(); ?>No team members found.</p>
+        <?php else: ?>
+            <div class="task-list-rows user-list-rows" role="rowgroup">
+                <?php foreach ($team_members as $team_member): ?>
+                    <?php
+                    $member_id = (int) $team_member['id'];
+                    $selected_position_id = $error_user_id === $member_id
+                        ? $submitted_position_id
+                        : ($team_member['position_id'] === null ? null : (int) $team_member['position_id']);
+                    $selected_position_label = 'No position';
+                    foreach ($positions as $position) {
+                        if ($selected_position_id === (int) $position['id']) {
+                            $selected_position_label = $position['title'];
+                            break;
+                        }
+                    }
+                    ?>
+                    <div class="task-list-row user-list-row" role="row">
+                        <div class="task-list-cell" role="cell">
+                            <span class="row">
+                                <?php echo userAvatarMarkup($team_member['name'], $team_member['avatar']); ?>
+                                <span class="user-name-text"><?php echo e($team_member['name']); ?></span>
+                            </span>
+                        </div>
+                        <div class="task-list-cell" role="cell">
+                            <span class="user-name-text"><?php echo e(ucfirst($team_member['project_role'])); ?></span>
+                        </div>
+                        <div class="task-list-cell" role="cell">
+                            <?php if ($team_member['position_title'] !== null): ?>
+                                <span class="user-name-text"><?php echo e($team_member['position_title']); ?></span>
+                            <?php elseif ($team_member['project_role'] === 'manager'): ?>
+                                <span class="user-name-text">Project Lead</span>
+                            <?php else: ?>
+                                <span class="muted-text">&mdash;</span>
+                            <?php endif; ?>
+                        </div>
+                        <div class="task-list-cell task-action-cell" role="cell">
+                            <?php if ($team_member['project_role'] === 'member' && $can_manage_positions): ?>
+                                <button type="button" class="task-action-trigger" aria-label="Edit position for <?php echo e($team_member['name']); ?>" title="Edit position" data-action-dialog="edit-member-position-dialog-<?php echo $member_id; ?>">
+                                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M13.5 3.5a2.12 2.12 0 0 1 3 3L6.5 16.5l-4 1 1-4z"></path>
+                                    </svg>
+                                </button>
+                                <dialog class="task-create-modal" id="edit-member-position-dialog-<?php echo $member_id; ?>" aria-labelledby="edit-member-position-title-<?php echo $member_id; ?>"<?php echo isset($errors['position_id']) && $error_user_id === $member_id ? ' data-open-on-load' : ''; ?>>
+                                    <div class="task-create-modal-head">
+                                        <h2 id="edit-member-position-title-<?php echo $member_id; ?>">Edit position</h2>
+                                        <button type="button" class="task-view-modal-close" aria-label="Close" data-dialog-close>&times;</button>
+                                    </div>
+                                    <div class="panel-body">
+                                        <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>&amp;tab=positions">
+                                            <?php echo csrfField(); ?>
+                                            <input type="hidden" name="action" value="assign_position">
+                                            <input type="hidden" name="user_id" value="<?php echo $member_id; ?>">
+                                            <div class="field<?php echo isset($errors['position_id']) && $error_user_id === $member_id ? ' has-error' : ''; ?>">
+                                                <label for="position-for-<?php echo $member_id; ?>">Position for <?php echo e($team_member['name']); ?></label>
+                                                <select id="position-for-<?php echo $member_id; ?>" name="position_id">
+                                                    <option value="" <?php echo $selected_position_id === null ? 'selected' : ''; ?>>No position</option>
+                                                    <?php foreach ($positions as $position): ?>
+                                                        <option value="<?php echo (int) $position['id']; ?>" <?php echo $selected_position_id === (int) $position['id'] ? 'selected' : ''; ?>>
+                                                            <?php echo e($position['title']); ?>
+                                                        </option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                                <?php if (isset($errors['position_id']) && $error_user_id === $member_id): ?>
+                                                    <span class="error"><?php echo e($errors['position_id']); ?></span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <div class="task-create-actions">
+                                                <button type="button" class="btn" data-dialog-close>Cancel</button>
+                                                <button type="submit" class="btn btn-primary">Save</button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </dialog>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+
     </div>
-    <div class="panel-body">
-<?php if ($db_error !== ''): ?>
-                    <p class="empty"><?php echo emptyStateIconMarkup(); ?>Team members are unavailable right now.</p>
-<?php elseif (empty($team_members)): ?>
-                    <p class="empty"><?php echo emptyStateIconMarkup(); ?>No team members found.</p>
-<?php else: ?>
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Person</th>
-                <th>Project role</th>
-                <th>Position</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php foreach ($team_members as $team_member): ?>
-                <tr>
-                    <td>
-                        <span class="row">
-                            <?php echo userAvatarMarkup($team_member['name'], $team_member['avatar']); ?>
-                            <span><?php echo e($team_member['name']); ?></span>
-                        </span>
-                    </td>
-                    <td><span class="role-chip role-chip-<?php echo e($team_member['project_role']); ?>"><?php echo e(ucfirst($team_member['project_role'])); ?></span></td>
-                    <td>
-                        <?php if ($team_member['project_role'] === 'member' && $can_manage_positions): ?>
-                            <form class="project-team-position-form" method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
-                                <?php echo csrfField(); ?>
-                                <input type="hidden" name="action" value="assign_position">
-                                <input type="hidden" name="user_id" value="<?php echo (int) $team_member['id']; ?>">
-                                <div class="field<?php echo isset($errors['position_id']) && $error_user_id === (int) $team_member['id'] ? ' has-error' : ''; ?>">
-                                    <label class="sr-only" for="position-for-<?php echo (int) $team_member['id']; ?>">Position for <?php echo e($team_member['name']); ?></label>
-                                    <select id="position-for-<?php echo (int) $team_member['id']; ?>" name="position_id">
-                                        <option value="">No position</option>
-                                        <?php foreach ($positions as $position): ?>
-                                            <?php
-                                            $selected_position_id = $error_user_id === (int) $team_member['id']
-                                                ? $submitted_position_id
-                                                : ($team_member['position_id'] === null ? null : (int) $team_member['position_id']);
-                                            ?>
-                                            <option value="<?php echo (int) $position['id']; ?>" <?php echo $selected_position_id === (int) $position['id'] ? 'selected' : ''; ?>>
-                                                <?php echo e($position['title']); ?>
-                                            </option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                    <?php if (isset($errors['position_id']) && $error_user_id === (int) $team_member['id']): ?>
-                                        <span class="error"><?php echo e($errors['position_id']); ?></span>
+    <?php else: ?>
+        <div class="task-list-table user-list-table team-list-table positions-list-table" role="table" aria-label="Position titles">
+            <div class="task-list-columns user-list-columns" role="row">
+                <div class="task-list-cell" role="columnheader">Position</div>
+                <div class="task-list-cell" role="columnheader">Assigned members</div>
+                <div class="task-list-cell task-list-actions-heading" role="columnheader"><span class="sr-only">Actions</span></div>
+            </div>
+
+            <?php if ($db_error !== ''): ?>
+                <p class="empty"><?php echo emptyStateIconMarkup(); ?>Position titles are unavailable right now.</p>
+            <?php else: ?>
+                <div class="task-list-rows user-list-rows" role="rowgroup">
+                    <?php
+                    $project_managers = array_values(array_filter($team_members, function ($tm) {
+                        return ($tm['project_role'] ?? '') === 'manager';
+                    }));
+                    $members_by_position = [];
+                    foreach ($team_members as $tm) {
+                        if ($tm['position_id'] !== null) {
+                            $members_by_position[(int) $tm['position_id']][] = $tm;
+                        }
+                    }
+                    ?>
+                    <?php if (!empty($project_managers)): ?>
+                        <div class="task-list-row user-list-row" role="row">
+                            <div class="task-list-cell" role="cell">
+                                <span class="user-name-text">Project Lead</span>
+                            </div>
+                            <div class="task-list-cell" role="cell">
+                                <span class="dashboard-project-progress-team">
+                                    <?php foreach ($project_managers as $pm): ?>
+                                        <span class="dashboard-project-progress-avatar" title="<?php echo e($pm['name']); ?>">
+                                            <?php echo userAvatarMarkup($pm['name'], $pm['avatar']); ?>
+                                        </span>
+                                    <?php endforeach; ?>
+                                </span>
+                            </div>
+                            <div class="task-list-cell task-action-cell" role="cell"></div>
+                        </div>
+                    <?php endif; ?>
+                    <?php foreach ($positions as $position): ?>
+                            <?php
+                            $pos_id = (int) $position['id'];
+                            $is_editing = $action === 'rename_position' && $error_position_id === $pos_id;
+                            $edit_title = $is_editing ? $rename_title : $position['title'];
+                            ?>
+                            <div class="task-list-row user-list-row" role="row">
+                                <div class="task-list-cell" role="cell">
+                                    <span class="user-name-text"><?php echo e($position['title']); ?></span>
+                                </div>
+                                <div class="task-list-cell" role="cell">
+                                    <?php
+                                    $assigned_list = $members_by_position[$pos_id] ?? [];
+                                    $visible_members = array_slice($assigned_list, 0, 5);
+                                    $extra_members = count($assigned_list) - count($visible_members);
+                                    ?>
+                                    <?php if (empty($assigned_list)): ?>
+                                        <span class="muted-text">&mdash;</span>
+                                    <?php else: ?>
+                                        <span class="dashboard-project-progress-team">
+                                            <?php foreach ($visible_members as $assigned_member): ?>
+                                                <span class="dashboard-project-progress-avatar" title="<?php echo e($assigned_member['name']); ?>">
+                                                    <?php echo userAvatarMarkup($assigned_member['name'], $assigned_member['avatar']); ?>
+                                                </span>
+                                            <?php endforeach; ?>
+                                            <?php if ($extra_members > 0): ?>
+                                                <span class="dashboard-project-progress-overflow">+<?php echo $extra_members; ?></span>
+                                            <?php endif; ?>
+                                        </span>
                                     <?php endif; ?>
                                 </div>
-                                <button type="submit" class="btn">Save</button>
-                            </form>
-                        <?php else: ?>
-                            <?php echo $team_member['position_title'] === null ? '&mdash;' : e($team_member['position_title']); ?>
-                        <?php endif; ?>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-        </tbody>
-    </table>
-<?php endif; ?>
-    </div>
-</section>
-
-<section class="panel" aria-labelledby="project-positions-title">
-    <div class="panel-head">
-        <div>
-            <h2 id="project-positions-title">Position titles</h2>
-            <p>Optional labels for organizing work. They do not change project permissions.</p>
-        </div>
-    </div>
-    <div class="panel-body">
-
-<?php if (!$can_manage_positions): ?>
-    <p class="muted-text">Only this project's manager can add, rename, or delete position titles.</p>
-<?php endif; ?>
-
-<?php if ($db_error !== ''): ?>
-                    <p class="empty"><?php echo emptyStateIconMarkup(); ?>Position titles are unavailable right now.</p>
-<?php elseif (empty($positions)): ?>
-                    <p class="empty"><?php echo emptyStateIconMarkup(); ?>No position titles have been added yet.</p>
-<?php else: ?>
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Position</th>
-                <th>Assigned members</th>
-                <?php if ($can_manage_positions): ?>
-                    <th>Actions</th>
-                <?php endif; ?>
-            </tr>
-        </thead>
-        <tbody>
-            <?php foreach ($positions as $position): ?>
-                <?php
-                $is_editing = $action === 'rename_position' && $error_position_id === (int) $position['id'];
-                $edit_title = $is_editing ? $rename_title : $position['title'];
-                $edit_level = $is_editing ? $rename_level : (string) (int) $position['level'];
-                ?>
-                <tr>
-                    <td>
-                        <strong><?php echo e($position['title']); ?></strong>
-                        <span class="muted-text">Level <?php echo (int) $position['level']; ?></span>
-                    </td>
-                    <td><?php echo (int) $position['member_count']; ?></td>
-                    <?php if ($can_manage_positions): ?>
-                        <td>
-                            <details class="project-position-actions" <?php echo $is_editing ? 'open' : ''; ?>>
-                                <summary class="btn">Edit</summary>
-                                <div class="project-position-editor">
-                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
-                                        <?php echo csrfField(); ?>
-                                        <input type="hidden" name="action" value="rename_position">
-                                        <input type="hidden" name="position_id" value="<?php echo (int) $position['id']; ?>">
-                                        <div class="row">
-                                            <div class="field<?php echo $is_editing && isset($errors['title']) ? ' has-error' : ''; ?>">
-                                                <label for="position-title-<?php echo (int) $position['id']; ?>">Position name</label>
-                                                <input type="text" id="position-title-<?php echo (int) $position['id']; ?>" name="title" maxlength="100" value="<?php echo e($edit_title); ?>" required>
-                                                <?php if ($is_editing && isset($errors['title'])): ?><span class="error"><?php echo e($errors['title']); ?></span><?php endif; ?>
+                                <div class="task-list-cell task-action-cell" role="cell">
+                                    <?php if ($can_manage_positions): ?>
+                                        <button type="button" class="task-action-trigger" aria-label="Edit position <?php echo e($position['title']); ?>" title="Edit position" data-action-dialog="edit-position-dialog-<?php echo $pos_id; ?>">
+                                            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <path d="M13.5 3.5a2.12 2.12 0 0 1 3 3L6.5 16.5l-4 1 1-4z"></path>
+                                            </svg>
+                                        </button>
+                                        <dialog class="task-create-modal" id="edit-position-dialog-<?php echo $pos_id; ?>" aria-labelledby="edit-position-title-<?php echo $pos_id; ?>"<?php echo $is_editing ? ' data-open-on-load' : ''; ?>>
+                                            <div class="task-create-modal-head">
+                                                <h2 id="edit-position-title-<?php echo $pos_id; ?>">Edit position</h2>
+                                                <button type="button" class="task-view-modal-close" aria-label="Close" data-dialog-close>&times;</button>
                                             </div>
-                                            <div class="field<?php echo $is_editing && isset($errors['level']) ? ' has-error' : ''; ?>">
-                                                <label for="position-level-<?php echo (int) $position['id']; ?>">Level (1 = highest)</label>
-                                                <input type="number" id="position-level-<?php echo (int) $position['id']; ?>" name="level" min="1" max="9" value="<?php echo e($edit_level); ?>" required>
-                                                <?php if ($is_editing && isset($errors['level'])): ?><span class="error"><?php echo e($errors['level']); ?></span><?php endif; ?>
+                                            <div class="panel-body">
+                                                <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>&amp;tab=positions">
+                                                    <?php echo csrfField(); ?>
+                                                    <input type="hidden" name="action" value="rename_position">
+                                                    <input type="hidden" name="position_id" value="<?php echo $pos_id; ?>">
+                                                    <div class="field<?php echo $is_editing && isset($errors['title']) ? ' has-error' : ''; ?>">
+                                                        <label for="position-title-<?php echo $pos_id; ?>">Position name</label>
+                                                        <input type="text" id="position-title-<?php echo $pos_id; ?>" name="title" maxlength="100" value="<?php echo e($edit_title); ?>" required>
+                                                        <?php if ($is_editing && isset($errors['title'])): ?><span class="error"><?php echo e($errors['title']); ?></span><?php endif; ?>
+                                                    </div>
+                                                    <div class="task-create-actions">
+                                                        <button type="submit" form="delete-position-form-<?php echo $pos_id; ?>" class="btn btn-danger">Delete position</button>
+                                                        <button type="submit" class="btn btn-primary">Save changes</button>
+                                                    </div>
+                                                </form>
+                                                <form id="delete-position-form-<?php echo $pos_id; ?>" method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>&amp;tab=positions" onsubmit="return confirm('Delete this position? Members holding it lose the label.');">
+                                                    <?php echo csrfField(); ?>
+                                                    <input type="hidden" name="action" value="delete_position">
+                                                    <input type="hidden" name="position_id" value="<?php echo $pos_id; ?>">
+                                                </form>
                                             </div>
-                                            <button type="submit" class="btn btn-primary">Save changes</button>
-                                        </div>
-                                    </form>
-                                    <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>" onsubmit="return confirm('Delete this position? Members holding it lose the label.');">
-                                        <?php echo csrfField(); ?>
-                                        <input type="hidden" name="action" value="delete_position">
-                                        <input type="hidden" name="position_id" value="<?php echo (int) $position['id']; ?>">
-                                        <button type="submit" class="btn btn-danger">Delete position</button>
-                                    </form>
+                                        </dialog>
+                                    <?php else: ?>
+                                        <span class="muted-text">&mdash;</span>
+                                    <?php endif; ?>
                                 </div>
-                            </details>
-                        </td>
-                    <?php endif; ?>
-                </tr>
-            <?php endforeach; ?>
-        </tbody>
-    </table>
-<?php endif; ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+        </div>
+    <?php endif; ?>
+</section>
 
 <?php if ($can_manage_positions): ?>
-    <h3>Add a position title</h3>
-
-    <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>">
-        <?php echo csrfField(); ?>
-        <input type="hidden" name="action" value="create_position">
-
-        <div class="field<?php echo $action === 'create_position' && isset($errors['title']) ? ' has-error' : ''; ?>">
-            <label for="new-position-title">Title</label>
-            <input type="text" id="new-position-title" name="title" maxlength="100" value="<?php echo e($new_title); ?>" required>
-            <?php if ($action === 'create_position' && isset($errors['title'])): ?>
-                <span class="error"><?php echo e($errors['title']); ?></span>
-            <?php endif; ?>
+    <dialog class="task-create-modal" id="new-position-dialog" aria-labelledby="new-position-dialog-title"<?php echo $action === 'create_position' && !empty($errors) ? ' data-open-on-load' : ''; ?>>
+        <div class="task-create-modal-head">
+            <h2 id="new-position-dialog-title">Add position</h2>
+            <button type="button" class="task-view-modal-close" aria-label="Close" data-dialog-close>&times;</button>
         </div>
-
-        <div class="field<?php echo $action === 'create_position' && isset($errors['level']) ? ' has-error' : ''; ?>">
-            <label for="new-position-level">Level (1 = highest rank)</label>
-            <input type="number" id="new-position-level" name="level" min="1" max="9" value="<?php echo e($new_level); ?>" required>
-            <?php if ($action === 'create_position' && isset($errors['level'])): ?>
-                <span class="error"><?php echo e($errors['level']); ?></span>
-            <?php endif; ?>
+        <div class="panel-body">
+            <form method="post" action="<?php echo BASE_URL; ?>/pages/projects/team.php?id=<?php echo $project_id; ?>&amp;tab=positions">
+                <?php echo csrfField(); ?>
+                <input type="hidden" name="action" value="create_position">
+                <div class="field<?php echo $action === 'create_position' && isset($errors['title']) ? ' has-error' : ''; ?>">
+                    <label for="new-position-title">Title</label>
+                    <input type="text" id="new-position-title" name="title" maxlength="100" value="<?php echo e($new_title); ?>" required>
+                    <?php if ($action === 'create_position' && isset($errors['title'])): ?>
+                        <span class="error"><?php echo e($errors['title']); ?></span>
+                    <?php endif; ?>
+                </div>
+                <div class="task-create-actions">
+                    <button type="button" class="btn" data-dialog-close>Cancel</button>
+                    <button type="submit" class="btn btn-primary">Add position</button>
+                </div>
+            </form>
         </div>
-
-        <button type="submit" class="btn btn-primary">Add position</button>
-    </form>
+    </dialog>
 <?php endif; ?>
-    </div>
-</section>
+
+<div class="user-role-dropdown-portal" data-user-role-portal popover="manual"></div>
+<script src="<?php echo BASE_URL; ?>/assets/js/user-role-dropdown.js?v=<?php echo filemtime(BASE_PATH . '/assets/js/user-role-dropdown.js'); ?>" defer></script>
 
 <?php require_once BASE_PATH . '/includes/layout_end.php'; ?>

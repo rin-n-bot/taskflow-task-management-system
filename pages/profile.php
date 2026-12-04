@@ -174,7 +174,7 @@ if (($_GET['msg'] ?? '') === 'updated') {
         <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/style.css?v=<?php echo filemtime(BASE_PATH . '/assets/css/style.css'); ?>">
         <script src="<?php echo BASE_URL; ?>/assets/js/action-dialog.js?v=<?php echo filemtime(BASE_PATH . '/assets/js/action-dialog.js'); ?>" defer></script>
     </head>
-    <body class="theme-light task-create-modal-page profile-edit-modal-page">
+    <body class="<?php echo (isset($_COOKIE['theme']) && $_COOKIE['theme'] === 'dark') ? 'theme-dark' : 'theme-light'; ?> task-create-modal-page profile-edit-modal-page">
         <main class="task-create-embedded profile-edit-form-shell">
             <?php if ($notice !== ''): ?>
                 <div class="alert-success"><?php echo e($notice); ?></div>
