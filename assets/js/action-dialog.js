@@ -1,3 +1,4 @@
+/* PROFILE EDIT POPOVER, MODALS, TASK DRAWER & SEARCHABLE PICKERS */
 var profile_edit_popover = document.getElementById('profile-edit-popover');
 var profile_edit_frame = profile_edit_popover
     ? profile_edit_popover.querySelector('[data-dialog-frame]')

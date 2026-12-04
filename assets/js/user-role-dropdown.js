@@ -1,3 +1,4 @@
+/* FLOATING ROLE & POSITION DROPDOWN PORTAL */
 document.addEventListener('DOMContentLoaded', function () {
     var portal = document.querySelector('[data-user-role-portal]');
     var active_dropdown = null;

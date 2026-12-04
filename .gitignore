@@ -4,3 +4,8 @@ uploads/*
 !uploads/submissions/
 uploads/submissions/*
 !uploads/submissions/.htaccess
+
+project_scope.md
+final_project_guide.md
+manuscript.md
+test-log.md

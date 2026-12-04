@@ -1,5 +1,6 @@
 <?php
 
+// Serves submission files as attachments after verifying login and project/task access.
 require_once dirname(__DIR__, 2) . '/config/database.php';
 require_once BASE_PATH . '/includes/auth.php';
 

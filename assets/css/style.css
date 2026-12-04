@@ -75,9 +75,7 @@ body.theme-light {
     --topbar-height: 53px;
 }
 
-/* =========================================================
-   BASE
-   ========================================================= */
+/* BASE */
 
 * {
     box-sizing: border-box;
@@ -150,9 +148,7 @@ button {
     cursor: pointer;
 }
 
-/* =========================================================
-   MAIN LAYOUT
-   ========================================================= */
+/* MAIN LAYOUT */
 
 .layout {
     display: grid;
@@ -189,9 +185,7 @@ button {
     gap: 10px;
 }
 
-/* =========================================================
-   SIDEBAR
-   ========================================================= */
+/* SIDEBAR */
 
 .sidebar {
     position: sticky;
@@ -391,9 +385,7 @@ button {
     font-weight: 800;
 }
 
-/* =========================================================
-   AVATARS
-   ========================================================= */
+/* AVATARS */
 
 .avatar {
     display: inline-flex;
@@ -421,9 +413,7 @@ img.avatar {
     font-size: 14.5px;
 }
 
-/* =========================================================
-   TOP BAR
-   ========================================================= */
+/* TOP BAR */
 
 .topbar {
     position: sticky;
@@ -493,9 +483,7 @@ img.avatar {
     color: var(--muted);
 }
 
-/* =========================================================
-   PAGE HEADER
-   ========================================================= */
+/* PAGE HEADER */
 
 .page-head {
     display: flex;
@@ -518,9 +506,7 @@ img.avatar {
     gap: 10px;
 }
 
-/* =========================================================
-   BUTTONS
-   ========================================================= */
+/* BUTTONS */
 
 .btn {
     display: inline-flex;
@@ -582,9 +568,7 @@ textarea:focus-visible {
     outline-offset: 2px;
 }
 
-/* =========================================================
-   FORMS
-   ========================================================= */
+/* FORMS */
 
 .field {
     display: flex;
@@ -662,9 +646,7 @@ main>form:not(.row):not(.toolbar) {
     box-shadow: var(--shadow-1);
 }
 
-/* =========================================================
-   TOOLBAR / FILTERS
-   ========================================================= */
+/* TOOLBAR / FILTERS */
 
 .toolbar {
     display: flex;
@@ -684,9 +666,7 @@ main>form:not(.row):not(.toolbar) {
     margin-bottom: 0;
 }
 
-/* =========================================================
-   TABLES
-   ========================================================= */
+/* TABLES */
 
 .table {
     width: 100%;
@@ -775,9 +755,7 @@ main>form:not(.row):not(.toolbar) {
     color: var(--brand);
 }
 
-/* =========================================================
-   TABLE & CARD ACTION DIALOGS
-   ========================================================= */
+/* TABLE & CARD ACTION DIALOGS */
 
 .table dialog:not(.task-action-dialog),
 .card dialog:not(.task-action-dialog) {
@@ -902,9 +880,7 @@ main>form:not(.row):not(.toolbar) {
     outline-offset: 2px;
 }
 
-/* =========================================================
-   STATUS AND PRIORITY BADGES
-   ========================================================= */
+/* STATUS AND PRIORITY BADGES */
 
 .badge-todo,
 .badge-in-progress,
@@ -957,9 +933,7 @@ main>form:not(.row):not(.toolbar) {
     color: var(--danger);
 }
 
-/* =========================================================
-   ALERTS AND EMPTY STATES
-   ========================================================= */
+/* ALERTS AND EMPTY STATES */
 
 .alert-success,
 .alert-error,
@@ -1005,18 +979,14 @@ main>form:not(.row):not(.toolbar) {
     color: var(--muted-2);
 }
 
-/* =========================================================
-   OVERDUE
-   ========================================================= */
+/* OVERDUE */
 
 .is-overdue {
     color: var(--danger);
     font-weight: 700;
 }
 
-/* =========================================================
-   DASHBOARD STAT TILES
-   ========================================================= */
+/* DASHBOARD STAT TILES */
 
 .tiles {
     display: grid;
@@ -1356,9 +1326,7 @@ main>form:not(.row):not(.toolbar) {
     font-weight: 400;
 }
 
-/* =========================================================
-   PANELS
-   ========================================================= */
+/* PANELS */
 
 .panel {
     overflow: hidden;
@@ -1471,9 +1439,7 @@ main>form:not(.row):not(.toolbar) {
     flex: 1 1 160px;
 }
 
-/* =========================================================
-   PROFILE
-   ========================================================= */
+/* PROFILE */
 
 .profile-edit-popover {
     position: fixed;
@@ -1739,9 +1705,7 @@ body.profile-edit-modal-page main.task-create-embedded>form.profile-edit-form .f
 
 }
 
-/* =========================================================
-   AUTHENTICATION
-   ========================================================= */
+/* AUTHENTICATION */
 
 body#auth-page .layout {
     display: block;
@@ -1999,9 +1963,7 @@ body#auth-page #auth-form+p {
     margin-top: 12px;
 }
 
-/* =========================================================
-   PROJECT CARDS
-   ========================================================= */
+/* PROJECT CARDS */
 
 .card-grid {
     display: grid;
@@ -2590,9 +2552,7 @@ body#auth-page #auth-form+p {
     flex-basis: 16px;
 }
 
-/* =========================================================
-   PROJECT PROGRESS
-   ========================================================= */
+/* PROJECT PROGRESS */
 
 .project-color-blue {
     --project-accent: #2563EB;
@@ -2665,9 +2625,7 @@ progress.progress::-moz-progress-bar {
     background: var(--project-accent, var(--brand));
 }
 
-/* =========================================================
-   DETAIL LAYOUT
-   ========================================================= */
+/* DETAIL LAYOUT */
 
 .detail-grid {
     display: grid;
@@ -2840,9 +2798,7 @@ progress.progress::-moz-progress-bar {
     }
 }
 
-/* =========================================================
-   RESPONSIVE LAYOUT
-   ========================================================= */
+/* RESPONSIVE LAYOUT */
 
 @media (max-width: 960px) {
     .detail-grid {
@@ -3044,9 +3000,7 @@ progress.progress::-moz-progress-bar {
     }
 }
 
-/* =========================================================
-   WORKSPACE UI — Gr8r-inspired navigation and information density
-   ========================================================= */
+/* WORKSPACE UI — Gr8r-inspired navigation and information density */
 
 body.theme-light {
     --brand: #2563eb;
@@ -7374,9 +7328,7 @@ button.user-role-select::after {
     }
 }
 
-/* =========================================================
-   GLOBAL VISUAL SCALE
-   ========================================================= */
+/* GLOBAL VISUAL SCALE */
 
 body {
     font-size: var(--type-body);
@@ -8336,6 +8288,7 @@ body#auth-page #auth-form>.btn {
 }
 
 
+/* TEAM & POSITIONS TABLE */
 .team-list-table .user-list-columns,
 .team-list-table .user-list-row {
     grid-template-columns: minmax(240px, 2.2fr) minmax(110px, 0.7fr) minmax(160px, 0.9fr) 44px;
@@ -8362,7 +8315,7 @@ body#auth-page #auth-form>.btn {
     text-align: left;
 }
 
-.project-tabs + .task-list-main {
+.project-tabs+.task-list-main {
     margin-top: -22px;
 }
 
@@ -8375,6 +8328,7 @@ body#auth-page #auth-form>.btn {
     color: var(--ink-3);
 }
 
+/* POSITION MODALS */
 #new-position-dialog,
 [id^="edit-position-dialog-"],
 [id^="edit-member-position-dialog-"] {
