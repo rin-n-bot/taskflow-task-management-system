@@ -81,11 +81,6 @@ The SQL import preloads sample users, projects, project positions and teams,
 tasks in multiple workflow states, comments, and submitted work. Re-import
 `database/taskflow.sql` to restore this demo dataset from a clean reset.
 
-## Testing
-
-Record the cases from `project_scope.md` in `test-log.md`. Mark a case passed
-only after running it against the final build.
-
 ## Submission files
 
 Submission files are stored in `uploads/submissions/`, which denies direct web
