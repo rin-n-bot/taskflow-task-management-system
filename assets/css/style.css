@@ -1995,8 +1995,6 @@ body#auth-page #auth-form+p {
     outline-offset: 3px;
 }
 
-.card-more,
-
 .project-tabs {
     display: flex;
     flex-wrap: wrap;
@@ -2290,6 +2288,9 @@ body#auth-page #auth-form+p {
 .card-more {
     display: inline-flex;
     align-items: center;
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
     justify-content: center;
     width: 28px;
     height: 28px;
