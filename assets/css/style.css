@@ -1905,10 +1905,15 @@ body#auth-page main#auth-main>section:last-child h2 {
 }
 
 body#auth-page main#auth-main>section:last-child .field>label,
-body#auth-page main#auth-main>section:last-child .field>span {
+body#auth-page main#auth-main>section:last-child .field>span:not(.error) {
     color: var(--ink);
     font-size: var(--type-label);
     font-weight: 500;
+}
+
+body#auth-page main#auth-main>section:last-child .field>span.error {
+    color: var(--danger);
+    font-size: 13px;
 }
 
 body#auth-page .auth-form-content .field {
