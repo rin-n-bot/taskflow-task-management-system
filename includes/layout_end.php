@@ -32,7 +32,7 @@
                     </dialog>
                 <?php endif; ?>
                 <?php if (($_SESSION['role'] ?? '') === 'admin' && ($page_title ?? '') !== 'New project'): ?>
-                    <dialog class="task-create-modal" id="new-project-dialog" data-return-url="<?php echo BASE_URL; ?>/pages/projects/index.php" aria-labelledby="new-project-dialog-title">
+                    <dialog class="task-create-modal task-create-task-dialog" id="new-project-dialog" data-return-url="<?php echo BASE_URL; ?>/pages/projects/index.php" aria-labelledby="new-project-dialog-title">
                         <div class="task-create-modal-head">
                             <h2 id="new-project-dialog-title">New project</h2>
                             <form method="dialog">
@@ -48,7 +48,7 @@
                     </dialog>
                 <?php endif; ?>
                 <?php if (($_SESSION['role'] ?? '') === 'admin' && ($page_title ?? '') !== 'Edit project'): ?>
-                    <dialog class="task-create-modal" id="edit-project-dialog" data-return-url="<?php echo BASE_URL; ?>/pages/projects/index.php" aria-labelledby="edit-project-dialog-title">
+                    <dialog class="task-create-modal task-create-task-dialog" id="edit-project-dialog" data-return-url="<?php echo BASE_URL; ?>/pages/projects/index.php" aria-labelledby="edit-project-dialog-title">
                         <div class="task-create-modal-head">
                             <h2 id="edit-project-dialog-title">Edit project</h2>
                             <form method="dialog">

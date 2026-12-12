@@ -149,7 +149,7 @@ try {
         $sql .= ' WHERE ' . implode(' AND ', $where);
     }
 
-    $sql .= ' ORDER BY t.due_date ASC, t.created_at DESC';
+    $sql .= " ORDER BY FIELD(t.priority, 'high', 'medium', 'low'), t.due_date ASC, t.created_at DESC";
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
