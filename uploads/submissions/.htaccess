@@ -1,2 +1,6 @@
-# Submission files are served only through pages/tasks/download.php.
-Require all denied
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Deny from all
+</IfModule>
