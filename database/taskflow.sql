@@ -133,10 +133,11 @@ CREATE TABLE submissions (
 CREATE TABLE submission_files (
     id INT AUTO_INCREMENT PRIMARY KEY,
     submission_id INT NOT NULL,
-    stored_name VARCHAR(64) NOT NULL UNIQUE,
+    stored_name VARCHAR(64) NULL UNIQUE,
     original_name VARCHAR(255) NOT NULL,
     mime_type VARCHAR(100) NOT NULL,
     file_size INT UNSIGNED NOT NULL,
+    file_data LONGBLOB NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_submission_files_submission
         FOREIGN KEY (submission_id) REFERENCES submissions (id)

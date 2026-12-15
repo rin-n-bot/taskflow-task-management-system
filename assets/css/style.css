@@ -6956,7 +6956,7 @@ dialog.task-action-dialog[id^="task-actions-"] .page-actions>form>button.btn-dan
 }
 
 .task-list-table.user-list-table {
-    --task-list-columns: minmax(260px, 1fr) 64px 176px 125px 165px 64px;
+    --task-list-columns: minmax(240px, 1fr) 104px 176px 125px 165px 64px;
 }
 
 .task-list-table.user-list-table .user-list-row>.task-list-cell:last-child {
@@ -6999,13 +6999,6 @@ dialog.task-action-dialog[id^="task-actions-"] .page-actions>form>button.btn-dan
     min-width: 0;
     flex-wrap: nowrap;
     gap: 7px;
-}
-
-.user-list-table .user-row-id {
-    display: block;
-    color: var(--ink);
-    font-size: 13.5px;
-    font-weight: 450;
 }
 
 .user-name-text,

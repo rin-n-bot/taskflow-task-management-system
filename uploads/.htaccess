@@ -1,2 +1,12 @@
-# Disable PHP execution inside the uploads folder.
-php_flag engine off
+# Disable PHP execution inside the uploads folder (when mod_php is active).
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+
+# Block direct HTTP access to uploaded submission files; serve only via download.php.
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Deny from all
+</IfModule>

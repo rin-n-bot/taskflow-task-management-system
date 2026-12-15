@@ -16,6 +16,15 @@ function e($value)
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
 
+// Format numeric database IDs consistently for display (e.g., TSK-0001, PRJ-0001, USR-0001).
+function formatRecordId($prefix, $id)
+{
+    $clean_prefix = strtoupper(preg_replace('/[^A-Z]/i', '', (string) $prefix));
+    $numeric_id = max(0, (int) $id);
+
+    return $clean_prefix . '-' . str_pad((string) $numeric_id, 4, '0', STR_PAD_LEFT);
+}
+
 function getProjectStatusDisplay($status, $task_count)
 {
     if ($status === 'completed') {
@@ -519,14 +528,17 @@ function recordAdminOverride($pdo, $admin_id, $action, $target_type, $target_id,
     return $stmt->rowCount() === 1;
 }
 
-// Remove stored submission files after the related database rows are deleted.
+// Remove any legacy disk submission files after the related database rows are deleted.
 function deleteSubmissionFiles($stored_names)
 {
     foreach ($stored_names as $stored_name) {
+        if ($stored_name === null) {
+            continue;
+        }
+
         $stored_name = (string) $stored_name;
 
         if ($stored_name === '' || basename($stored_name) !== $stored_name) {
-            logError('Skipped an invalid stored submission file name.');
             continue;
         }
 
@@ -649,40 +661,16 @@ function validateTaskAssignees($pdo, $project_id, $assignee_ids)
     ];
 }
 
-// Submission upload limits.
+// Submission upload limits (8 MB fits safely under InfinityFree's 10 MB file cap).
 define('SUBMISSION_MAX_FILES', 3);
-define('SUBMISSION_MAX_BYTES', 5 * 1024 * 1024);
+define('SUBMISSION_MAX_BYTES', 8 * 1024 * 1024);
 
-// Allowed submission types: extension => accepted real MIME types.
-function submissionFileTypes()
-{
-    return [
-        'pdf' => ['application/pdf'],
-        'png' => ['image/png'],
-        'jpg' => ['image/jpeg'],
-        'jpeg' => ['image/jpeg'],
-        'docx' => [
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'application/zip',
-        ],
-        'xlsx' => [
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'application/zip',
-        ],
-        'pptx' => [
-            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-            'application/zip',
-        ],
-        'txt' => ['text/plain'],
-    ];
-}
-
-// Validate, store, and record submission files. Returns errors and saved paths.
+// Validate, store in directory, and record submission files in MySQL.
 function saveSubmissionFiles($pdo, $submission_id, $files)
 {
     $errors = [];
     $saved_paths = [];
-    $types = submissionFileTypes();
+    $blocked_extensions = ['php', 'phtml', 'php3', 'php4', 'php5', 'phar', 'exe', 'bat', 'cmd', 'sh'];
     $upload_dir = BASE_PATH . '/uploads/submissions';
 
     // Ignore empty file slots in the multi-file input.
@@ -702,17 +690,11 @@ function saveSubmissionFiles($pdo, $submission_id, $files)
         return ['errors' => ['files' => 'You can upload at most 3 files.'], 'saved_paths' => []];
     }
 
-    if (!is_dir($upload_dir)) {
-        if (!mkdir($upload_dir, 0777, true) && !is_dir($upload_dir)) {
-            return ['errors' => ['files' => 'Something went wrong. Please try again.'], 'saved_paths' => []];
-        }
+    if (!is_dir($upload_dir) && !mkdir($upload_dir, 0755, true) && !is_dir($upload_dir)) {
+        return ['errors' => ['files' => 'Something went wrong. Please try again.'], 'saved_paths' => []];
     }
 
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
-
-    if ($finfo === false) {
-        return ['errors' => ['files' => 'Something went wrong. Please try again.'], 'saved_paths' => []];
-    }
 
     $stmt = $pdo->prepare(
         'INSERT INTO submission_files (submission_id, stored_name, original_name, mime_type, file_size)
@@ -726,8 +708,8 @@ function saveSubmissionFiles($pdo, $submission_id, $files)
         $size = (int) ($file['size'] ?? 0);
         $extension = strtolower(pathinfo($original_name, PATHINFO_EXTENSION));
 
-        if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE) {
-            $errors['files'] = 'Each file must be 5 MB or smaller.';
+        if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE || $size > SUBMISSION_MAX_BYTES) {
+            $errors['files'] = 'Each file must be 8 MB or smaller.';
             break;
         }
 
@@ -736,8 +718,8 @@ function saveSubmissionFiles($pdo, $submission_id, $files)
             break;
         }
 
-        if ($original_name === '' || !isset($types[$extension])) {
-            $errors['files'] = 'Allowed types: PDF, PNG, JPG, DOCX, XLSX, PPTX, TXT.';
+        if ($original_name === '' || in_array($extension, $blocked_extensions, true)) {
+            $errors['files'] = 'That file type is not allowed for security reasons.';
             break;
         }
 
@@ -751,20 +733,8 @@ function saveSubmissionFiles($pdo, $submission_id, $files)
             break;
         }
 
-        if ($size > SUBMISSION_MAX_BYTES) {
-            $errors['files'] = 'Each file must be 5 MB or smaller.';
-            break;
-        }
-
-        $mime_type = finfo_file($finfo, $tmp_name);
-
-        if ($mime_type === false || !in_array($mime_type, $types[$extension], true)) {
-            $errors['files'] = 'The file type does not match its extension.';
-            break;
-        }
-
-        // A random server-made name; the client name is only stored for display.
-        $stored_name = bin2hex(random_bytes(16)) . '.' . $extension;
+        $mime_type = ($finfo !== false) ? (finfo_file($finfo, $tmp_name) ?: 'application/octet-stream') : 'application/octet-stream';
+        $stored_name = bin2hex(random_bytes(16)) . ($extension !== '' ? '.' . $extension : '');
         $target = $upload_dir . '/' . $stored_name;
 
         if (!move_uploaded_file($tmp_name, $target)) {
@@ -776,7 +746,7 @@ function saveSubmissionFiles($pdo, $submission_id, $files)
 
         if ($actual_size === false || $actual_size > SUBMISSION_MAX_BYTES) {
             unlink($target);
-            $errors['files'] = 'Each file must be 5 MB or smaller.';
+            $errors['files'] = 'Each file must be 8 MB or smaller.';
             break;
         }
 
@@ -792,9 +762,11 @@ function saveSubmissionFiles($pdo, $submission_id, $files)
         $saved_paths[] = $target;
     }
 
-    finfo_close($finfo);
+    if ($finfo !== false) {
+        finfo_close($finfo);
+    }
 
-    // A failed submit leaves no files behind.
+    // A failed submit leaves no orphan files in the folder.
     if (!empty($errors)) {
         foreach ($saved_paths as $path) {
             if (is_file($path)) {

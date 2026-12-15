@@ -400,7 +400,7 @@ require_once BASE_PATH . '/includes/header.php';
                         </span>
                     </div>
                     <div class="task-list-cell" role="cell">
-                        <span class="user-row-id"><?php echo (int) $user['id']; ?></span>
+                        <span class="task-row-id"><?php echo e(formatRecordId('USR', $user['id'])); ?></span>
                     </div>
                     <div class="task-list-cell" role="cell">
                         <span class="user-email-text" title="<?php echo e($user['email']); ?>"><?php echo e($user['email']); ?></span>

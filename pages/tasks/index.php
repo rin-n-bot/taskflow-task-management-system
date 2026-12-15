@@ -648,7 +648,7 @@ require_once BASE_PATH . '/includes/header.php';
                             <?php foreach ($group_tasks as $task): ?>
                                 <div class="task-list-row" role="row" tabindex="0" aria-label="Open task details: <?php echo e($task['title']); ?>">
                                     <div class="task-list-cell task-title-cell" role="cell">
-                                        <span class="task-row-id">#<?php echo (int) $task['id']; ?></span>
+                                        <span class="task-row-id"><?php echo e(formatRecordId('TSK', $task['id'])); ?></span>
                                         <a class="task-title-link<?php echo $task['status'] === 'done' ? ' is-completed' : ''; ?>" href="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>" aria-haspopup="dialog" aria-controls="task-view-dialog" data-action-dialog="task-view-dialog" data-dialog-src="<?php echo BASE_URL; ?>/pages/tasks/view.php?id=<?php echo (int) $task['id']; ?>&amp;modal=1"><?php echo e($task['title']); ?></a>
                                         <?php if ($task['meta_label'] !== ''): ?>
                                             <span class="task-row-meta"><?php echo e($task['meta_label']); ?></span>

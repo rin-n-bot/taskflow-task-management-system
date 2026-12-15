@@ -147,6 +147,7 @@ $attachment_type_classes = [
     'xlsx' => 'spreadsheet',
     'pptx' => 'presentation',
     'txt' => 'text',
+    'mp4' => 'video',
 ];
 
 try {
@@ -212,7 +213,7 @@ try {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($post_too_large) {
-        $errors['general'] = 'The upload is too large. Choose files that are 5 MB or smaller.';
+        $errors['general'] = 'The upload is too large. Choose files that are 8 MB or smaller.';
     } elseif (!$post_csrf_valid) {
         $errors['general'] = 'Your session expired. Please refresh and try again.';
     } else {
@@ -715,7 +716,7 @@ if ($is_modal_request):
                         <input type="hidden" name="action" value="upload_attachments">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.1-8.5 8.5a5.2 5.2 0 0 1-7.4-7.4l9.2-9.1a3.5 3.5 0 0 1 5 5l-9.2 9.2a1.8 1.8 0 0 1-2.5-2.5l8.5-8.5"/></svg>
                         <span>Drop files or click to attach</span>
-                        <input class="task-attachment-file-input" type="file" id="task-attachment-files" name="files[]" multiple accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.pptx,.txt" aria-label="Drop files or click to attach">
+                        <input class="task-attachment-file-input" type="file" id="task-attachment-files" name="files[]" multiple aria-label="Drop files or click to attach">
                     </form>
                 <?php endif; ?>
                 <?php if (empty($submissions) && ($access === 'admin' || $access === 'manager')): ?>

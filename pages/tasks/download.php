@@ -1,6 +1,6 @@
 <?php
 
-// Serves submission files as attachments after verifying login and project/task access.
+// Serves submission files from the protected uploads/submissions directory after verifying access.
 require_once dirname(__DIR__, 2) . '/config/database.php';
 require_once BASE_PATH . '/includes/auth.php';
 
@@ -15,7 +15,8 @@ if ($raw_id === false) {
     exit;
 }
 
-$sql = 'SELECT f.stored_name, f.original_name, t.project_id, t.assigned_to
+$sql = 'SELECT f.stored_name, f.original_name, f.mime_type, f.file_size,
+               t.project_id, t.assigned_to
         FROM submission_files f
         JOIN submissions s ON s.id = f.submission_id
         JOIN tasks t ON t.id = s.task_id
@@ -62,7 +63,6 @@ if ($access === 'member' && (int) $file['assigned_to'] !== $user_id) {
     exit;
 }
 
-// Only the database's generated storage name is used to locate the file.
 $stored_name = basename((string) $file['stored_name']);
 $path = BASE_PATH . '/uploads/submissions/' . $stored_name;
 
@@ -78,9 +78,14 @@ if ($download_name === '' || $download_name === null) {
     $download_name = 'download';
 }
 
+$mime_type = (string) ($file['mime_type'] ?? 'application/octet-stream');
+if ($mime_type === '') {
+    $mime_type = 'application/octet-stream';
+}
+
 $file_size = filesize($path);
 
-header('Content-Type: application/octet-stream');
+header('Content-Type: ' . $mime_type);
 header('Content-Disposition: attachment; filename="download"; filename*=UTF-8\'\'' . rawurlencode($download_name));
 header('X-Content-Type-Options: nosniff');
 
